@@ -1,0 +1,60 @@
+import {test,expect,Page} from '@playwright/test'
+
+const button = (page:Page,name:string) => page.getByRole('button',{name,exact:true})
+async function capture(page:Page,name:string) {
+  await page.evaluate(()=>document.fonts.ready.then(()=>true))
+  await page.screenshot({path:'test-results/'+name+'.png',fullPage:true})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+}
+async function credentials(page:Page,email:string){
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password',{exact:true}).fill('browser-test-only')
+}
+
+test('create an account, find a show, book and cancel on mobile',async({page})=>{
+  await page.goto('/')
+  await capture(page,'welcome')
+  await button(page,'Create account').click({timeout:4500})
+  await credentials(page,'guest@example.com')
+  await page.locator('form').getByRole('button',{name:'Create account'}).click()
+  await expect(page.getByText('Midnight Sessions')).toBeVisible()
+  await capture(page,'events')
+  await page.setViewportSize({width:390,height:844})
+  await page.getByPlaceholder('Search events').fill('Midnight')
+  await expect(page.getByText('Form & Field')).toHaveCount(0)
+  await capture(page,'mobile')
+  await button(page,'Book').click()
+  await button(page,'Add ticket').click()
+  await expect(page.getByRole('dialog')).toContainText('₹1,700')
+  await button(page,'Confirm booking').click()
+  await expect(page.getByText('Confirmed',{exact:true})).toBeVisible()
+  await capture(page,'booking')
+  await button(page,'Cancel').click()
+  await button(page,'Cancel booking').click()
+  await expect(page.getByText('Cancelled',{exact:true})).toBeVisible()
+})
+
+test('admin creates, edits, expands and removes an event',async({page})=>{
+  await page.goto('/')
+  await credentials(page,'admin@example.com')
+  await button(page,'Sign in').click()
+  await button(page,'Manage').click()
+  await button(page,'New event').click()
+  for(const [label,value] of Object.entries({'Event name':'Play Test','Event code':'PW1',Venue:'Pune',Category:'Drama','Date and time':'2032-03-15T18:00','Ticket price (₹)':'450','Seats':'5'})){
+    await page.getByLabel(label,{exact:true}).fill(value)
+  }
+  await button(page,'Save event').click()
+  const row = page.getByRole('article').filter({hasText:'Play Test'})
+  await row.getByText('Edit').click()
+  await page.getByLabel('Venue',{exact:true}).fill('Mumbai')
+  await button(page,'Save event').click()
+  await expect(row).toContainText('Mumbai')
+  await row.getByText('Add seats').click()
+  await page.getByLabel('Additional seats').fill('2')
+  await page.getByRole('dialog').getByText('Add seats',{exact:true}).last().click()
+  await expect(row).toContainText('7 seats')
+  await capture(page,'admin')
+  await row.getByText('Delete').click()
+  await button(page,'Delete event').click()
+  await expect(row).toHaveCount(0)
+})
