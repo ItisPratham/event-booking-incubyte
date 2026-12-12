@@ -108,3 +108,46 @@ def test_booking_insert_failure_rolls_back_inventory(client, path, customer, dat
         event.remove(database, "before_cursor_execute", interrupt)
     assert seats(client, customer) == 3
     assert client.get(mine, headers=customer).json() == []
+
+
+def test_retry_returns_original_booking_even_when_sold_out(client, path, customer):
+    headers = customer | {"Idempotency-Key": "checkout-1"}
+    original = book(client, path, headers, 3)
+    assert original.status_code == 201
+    retry = book(client, path, headers, 3)
+    assert retry.json() == original.json()
+    assert seats(client, customer) == 0
+    assert len(client.get(mine, headers=customer).json()) == 1
+
+
+def test_concurrent_retries_reserve_once(client, path, customer):
+    headers = customer | {"Idempotency-Key": "simultaneous"}
+    assert race(lambda _: book(client, path, headers, 1)) == [201, 201]
+    assert seats(client, customer) == 2
+    assert len(client.get(mine, headers=customer).json()) == 1
+
+
+def test_same_key_rejects_different_details(client, path, customer, event, admin):
+    headers = customer | {"Idempotency-Key": "fixed"}
+    second = client.post(events, headers=admin, json=event | {"code": "SECOND"}).json()
+    assert book(client, path, headers, 1).status_code == 201
+    assert book(client, path, headers, 2).status_code == 409
+    assert book(client, f"{events}/{second['id']}", headers, 1).status_code == 409
+    assert len(client.get(mine, headers=customer).json()) == 1
+
+
+def test_keys_are_scoped_to_customer_and_purchase(client, path, customer, admin):
+    for user, key in [(customer, "one"), (customer, "two"), (admin, "one")]:
+        assert book(client, path, user | {"Idempotency-Key": key}, 1).status_code == 201
+    assert seats(client, customer) == 0
+    assert len(client.get(mine, headers=customer).json()) == 2
+
+
+def test_retry_cannot_revive_cancelled_booking(client, path, customer):
+    headers = customer | {"Idempotency-Key": "cancelled"}
+    original = book(client, path, headers, 1).json()
+    client.post(f"/api/bookings/{original['id']}/cancel", headers=customer)
+    retry = book(client, path, headers, 1).json()
+    assert retry["id"] == original["id"]
+    assert retry["status"] == "cancelled"
+    assert seats(client, customer) == 3

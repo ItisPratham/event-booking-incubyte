@@ -107,3 +107,45 @@ test("an open page disables booking at the start time without a network refresh"
   await button(page, "Close").click();
   await expect(book).toBeDisabled({ timeout: 1500 });
 });
+
+test("retry after losing a committed response books once, even across reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "retry@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const show = page
+    .getByRole("article")
+    .filter({ hasText: "Midnight Sessions" });
+  const keys: (string | undefined)[] = [];
+  await page.route("**/api/events/*/book", async (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (keys.length === 1) {
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      await route.abort("connectionreset");
+    } else await route.continue();
+  });
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  await button(page, "Add ticket").click();
+  await button(page, "Confirm booking").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await page.reload();
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  await expect(page.getByLabel("Tickets", { exact: true })).toHaveValue("2");
+  await button(page, "Retry booking").click();
+  await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(1);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  await button(page, "Discover").click();
+  await expect(show).toContainText("30 seats left");
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  await button(page, "Add ticket").click();
+  await button(page, "Confirm booking").click();
+  await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(2);
+  expect(keys[2]).not.toBe(keys[0]);
+});
