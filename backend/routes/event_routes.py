@@ -6,7 +6,13 @@ from database import Database
 from dependencies import Admin, CurrentUser
 from models import Event
 from schemas import EventDetails, EventView, ExtraSeats, Filters, NewEvent
-from services.event_services import lock_event, save_event, upcoming
+from services.event_services import (
+    archive_event,
+    increase_capacity,
+    lock_event,
+    save_event,
+    upcoming,
+)
 
 router = APIRouter(prefix="/api/events", tags=["Events"])
 
@@ -36,13 +42,9 @@ def edit_event(event_id: int, data: EventDetails, db: Database, admin: Admin):
 
 @router.post("/{event_id}/add-seats", response_model=EventView)
 def add_seats(event_id: int, data: ExtraSeats, db: Database, admin: Admin):
-    event = lock_event(db, event_id)
-    event.seats_available += data.seats
-    return save_event(db, event)
+    return increase_capacity(db, event_id, data.seats)
 
 
 @router.delete("/{event_id}", status_code=204)
 def delete_event(event_id: int, db: Database, admin: Admin):
-    event = lock_event(db, event_id)
-    event.archived = True
-    db.commit()
+    archive_event(db, event_id)

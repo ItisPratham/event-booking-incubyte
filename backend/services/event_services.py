@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Event
-from schemas import Filters
+from models import Booking, Event
+from schemas import MAX_SEATS, Filters
 
 
 def upcoming(db: Session, filters: Filters):
@@ -42,3 +42,30 @@ def save_event(db: Session, event: Event) -> Event:
             raise HTTPException(409, "Event code already in use") from error
         raise
     return event
+
+
+def confirmed_tickets(db: Session, event: Event) -> int:
+    return (
+        db.scalar(
+            select(func.sum(Booking.tickets)).where(
+                Booking.event_id == event.id, Booking.status == "confirmed"
+            )
+        )
+        or 0
+    )
+
+
+def increase_capacity(db: Session, event_id: int, seats: int) -> Event:
+    event = lock_event(db, event_id)
+    if event.seats_available + confirmed_tickets(db, event) + seats > MAX_SEATS:
+        raise HTTPException(409, "Event capacity cannot exceed 1,000,000 seats")
+    event.seats_available += seats
+    return save_event(db, event)
+
+
+def archive_event(db: Session, event_id: int):
+    event = lock_event(db, event_id)
+    if confirmed_tickets(db, event):
+        raise HTTPException(409, "This event has confirmed bookings")
+    event.archived = True
+    db.commit()
