@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
 
@@ -28,3 +28,21 @@ class Event(Base):
     price_paise: Mapped[int]
     seats_available: Mapped[int]
     archived: Mapped[bool] = mapped_column(default=False)
+
+
+class Booking(Base):
+    __tablename__ = "bookings"
+    __table_args__ = (
+        CheckConstraint("tickets > 0"),
+        CheckConstraint("total_paise >= 0"),
+        CheckConstraint("status IN ('confirmed', 'cancelled')"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
+    tickets: Mapped[int]
+    total_paise: Mapped[int] = mapped_column(BigInteger)
+    booked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(default="confirmed")
+    event: Mapped[Event] = relationship(lazy="joined")

@@ -51,3 +51,16 @@ class Filters(BaseModel):
         ):
             raise ValueError("Maximum price cannot be lower than minimum price")
         return self
+
+
+class TicketRequest(BaseModel):
+    tickets: Quantity
+
+
+class BookingView(BaseModel):
+    id: int
+    tickets: int
+    total_paise: int
+    booked_at: AwareDatetime
+    status: str
+    event: EventView
