@@ -23,3 +23,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", "migrations/*", "browser_server.py", "seed.py", ".venv/*"]
