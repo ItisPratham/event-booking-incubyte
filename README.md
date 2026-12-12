@@ -1,1 +1,89 @@
-# event-booking-incubyte
+# Offbeat
+
+Offbeat is a full-stack ticket booking app. Customers can search upcoming events, reserve several tickets at once and cancel a booking before the event begins. Admins manage event details and inventory from a separate view.
+
+![Discover upcoming events](docs/screenshots/events.png)
+
+## Run locally
+
+Use Python 3.13 via uv, Node.js 22.12 or later in the 22 series, npm and Docker Compose. The commands below use a POSIX shell. Run them from the repository root.
+
+### 1. Start PostgreSQL and FastAPI
+
+```sh
+docker compose up -d --wait
+cd backend
+uv sync --frozen --python 3.13
+cp .env.example .env
+```
+
+For a new setup, fill in the two empty values in `backend/.env`. Use a random secret for `JWT_SECRET` (generate one with `openssl rand -hex 32`) and choose a local `ADMIN_PASSWORD` of 8–128 characters. Keep this file private. The Compose credentials in the example are for loopback development only.
+
+```sh
+uv run alembic upgrade head
+uv run python seed.py
+uv run uvicorn app:app --reload
+```
+
+The seed creates six events and the admin account `admin@example.com`. Rerunning it preserves existing accounts, passwords and event inventory. Run it before opening registration. The API has [interactive docs](http://127.0.0.1:8000/docs). Log in through the auth endpoint, then paste the access token into Authorize.
+
+If using an existing PostgreSQL 17 installation, create separate databases called `booking` and `booking_test` and adjust both URLs in `.env`. The database user must be able to create schemas. Compose does this at first startup using port 55432.
+
+### 2. Start the frontend
+
+In another terminal from the repository root, run
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [Offbeat](http://localhost:5173). Vite proxies `/api` to port 8000. Create an account for the customer experience. For the admin tools, sign in with the seeded account and select **Manage**.
+
+### 3. Try a booking
+
+Search for Midnight Sessions and select two tickets. The total should be ₹1,700. After confirmation, check My bookings and then Discover. Two seats should have gone from the available count. Cancel the booking and check that both seats return. The cancelled record stays in My bookings. The sold-out comedy show is useful for testing the admin's Add seats action.
+
+<p>
+  <img src="docs/screenshots/mobile.png" width="30%" alt="Search results on mobile">
+  <img src="docs/screenshots/confirm.png" width="30%" alt="Ticket quantity and total before confirmation">
+  <img src="docs/screenshots/booking.png" width="30%" alt="Confirmed booking with a cancellation action">
+</p>
+
+[Sign-in screen](docs/screenshots/welcome.png) · [Admin screen](docs/screenshots/admin.png)
+
+## Tests
+
+Keep PostgreSQL running. The API and browser tests each use new schemas in a separate database whose name must end in `_test`. Playwright starts its own API and Vite processes on ports 8312 and 5312.
+
+```sh
+cd backend
+uv run ruff check .
+uv run ruff format --check .
+uv run alembic check
+uv run pytest -q --cov --cov-report=term-missing
+cd ../frontend
+npm run build
+npx playwright install chromium --only-shell
+npm test
+```
+
+[Local test report](docs/test-report.txt) from a clean checkout at `0cf7a5f` on 12 December 2026. The run used PostgreSQL 17, Python 3.13 and Chromium. Coverage measures application statements in the backend, excluding migrations, test fixtures, the browser test server and the seed script. The browser tests cover both roles and an event starting while the confirmation dialog is open. GitHub Actions runs the same checks on pushes and pull requests.
+
+## How the booking rules work
+
+- **Roles.** Registration accepts only email and password. Passwords are hashed with Argon2. A three-hour signed JWT identifies the user. FastAPI dependencies load their current role from PostgreSQL. The SPA keeps the token in session storage.
+- **Inventory.** The [booking service](backend/services/booking_services.py) locks the event row before checking time and seats. A buyer waiting for another transaction sees its committed inventory. The seat decrement and booking insert share one commit. The [tests](backend/tests/test_bookings.py) race buyers for one seat and simulate a failed insert to verify rollback.
+- **Cancellation.** Take the same event lock before reading booking status. Check the owner, status and start time again before releasing seats. Concurrent cancellations return the tickets once.
+- **Prices.** The API uses integer paise throughout, including the inclusive search limits. The UI displays rupees. A booking stores the total calculated from the locked ticket price. Subsequent event edits leave that total unchanged.
+- **Dates.** Requests use timezone-aware timestamps. The browser displays local time and translates date filters into inclusive local-day boundaries. The API checks the actual start time on every booking and cancellation.
+- **Event edits.** Codes are normalized to uppercase and protected by a unique constraint. PUT updates metadata only. The add-seats route increases inventory independently. Capacity is capped at one million seats including confirmed tickets. Deleting an event with confirmed bookings returns a conflict. Other deletions archive the event, keeping cancellation history and reserving its code.
+
+## My AI Usage
+
+I used OpenAI Codex for requirements analysis, test design, implementation, debugging, browser checks and documentation. I chose FastAPI and pointed Codex at my earlier Flask and Vue coursework to explain how I organize routes, services and views. This project uses original FastAPI and React code.
+
+Codex wrote and ran the API tests, implemented the routes and built the React views. While I was deciding how to handle the assessment's attribution requirement, it saved the early test and implementation steps separately and committed them in order after approval.
+
+The most useful feedback came from testing the generated implementation. A browser check caught a confirmation dialog that stayed active after the event started. A separate test showed that validation errors could echo a password. These cases led to a timer for the UI and a narrower validation error response. The first mobile screenshot also showed why a test should wait for the expected result before evaluating what disappeared.

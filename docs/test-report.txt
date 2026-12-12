@@ -1,0 +1,38 @@
+.......................                                                  [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  .venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+______________ coverage: platform darwin, python 3.13.15-final-0 _______________
+
+Name                           Stmts   Miss  Cover   Missing
+------------------------------------------------------------
+app.py                            12      0   100%
+database.py                       14      2    86%   18-19
+dependencies.py                   22      0   100%
+models.py                         33      0   100%
+routes/auth_routes.py             15      0   100%
+routes/booking_routes.py          17      0   100%
+routes/event_routes.py            29      0   100%
+schemas.py                        43      2    95%   46, 52
+services/auth_services.py         32      2    94%   17, 38
+services/booking_services.py      34      1    97%   35
+services/event_services.py        50      2    96%   31, 43
+------------------------------------------------------------
+TOTAL                            301      9    97%
+23 passed, 1 warning in 2.76s
+
+> test
+> playwright test
+
+
+Running 3 tests using 1 worker
+
+  ✓  1 tests/app.spec.ts:22:1 › create an account, find a show, book and cancel on mobile (1.6s)
+  ✓  2 tests/app.spec.ts:53:1 › admin creates, edits, expands and removes an event (891ms)
+  ✓  3 tests/app.spec.ts:90:1 › an open page disables booking at the start time without a network refresh (385ms)
+
+  3 passed (4.8s)
