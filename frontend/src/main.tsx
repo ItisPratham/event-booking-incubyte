@@ -33,6 +33,18 @@ function Dashboard({
   const refresh = () => update((i) => i + 1);
   const personal = page === "My bookings";
   const discover = page === "Discover";
+  // Rerender at the next start time even when inventory polling is offline.
+  const [clock, tick] = useState(Date.now);
+  useEffect(() => {
+    const times = (personal ? bookings.map((b) => b.event) : shows).map((s) =>
+      Date.parse(s.starts_at),
+    );
+    const now = Date.now();
+    const next = times.filter((time) => time > now).sort((a, b) => a - b)[0];
+    if (!next || next - now > 2147483646) return;
+    const timeout = setTimeout(() => tick(Date.now()), next - now + 1);
+    return () => clearTimeout(timeout);
+  }, [shows, bookings, personal, action, clock]);
   function go(next: string) {
     if (page !== next) {
       setLoading(true);

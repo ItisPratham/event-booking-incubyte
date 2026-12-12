@@ -225,8 +225,9 @@ export function Actions({
         )}
         {action.kind === "Cancel booking" && (
           <p>
-            Release all {action.booking.tickets} ticket(s)? This cannot be
-            undone.
+            Release {action.booking.tickets}{" "}
+            {action.booking.tickets === 1 ? "ticket" : "tickets"}? This cannot
+            be undone.
           </p>
         )}
         {kind === "Delete event" && (
@@ -239,7 +240,10 @@ export function Actions({
             (["Cancel booking", "Delete event"].includes(kind) ? "danger" : "")
           }
           disabled={
-            busy || (kind === "Book tickets" && !!show && started(show))
+            busy ||
+            ((kind === "Book tickets" || kind === "Cancel booking") &&
+              !!show &&
+              started(show))
           }
         >
           {busy
