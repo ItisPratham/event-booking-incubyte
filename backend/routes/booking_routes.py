@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Header
 from sqlalchemy import select
 
 from database import Database
@@ -11,8 +13,16 @@ router = APIRouter(prefix="/api", tags=["Bookings"])
 
 
 @router.post("/events/{event_id}/book", response_model=BookingView, status_code=201)
-def book(event_id: int, data: TicketRequest, db: Database, user: CurrentUser):
-    return book_tickets(db, event_id, user.id, data.tickets)
+def book(
+    event_id: int,
+    data: TicketRequest,
+    db: Database,
+    user: CurrentUser,
+    idempotency_key: Annotated[
+        str | None, Header(min_length=1, max_length=128, pattern=r"^\S+$")
+    ] = None,
+):
+    return book_tickets(db, event_id, user.id, data.tickets, idempotency_key)
 
 
 @router.get("/bookings/me", response_model=list[BookingView])

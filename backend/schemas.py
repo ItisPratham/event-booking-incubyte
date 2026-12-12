@@ -1,6 +1,15 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 Quantity = Annotated[int, Field(strict=True, gt=0, le=1_000_000)]
@@ -64,3 +73,9 @@ class BookingView(BaseModel):
     booked_at: AwareDatetime
     status: str
     event: EventView
+
+    @field_validator("booked_at")
+    @classmethod
+    def booking_time_utc(cls, value: datetime) -> datetime:
+        # Postgres may return the same instant in the connection's local time zone.
+        return value.astimezone(UTC)

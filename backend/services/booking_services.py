@@ -4,11 +4,27 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Booking
+from models import Booking, User
 from services.event_services import lock_event
 
 
-def book_tickets(db: Session, event_id: int, user_id: int, tickets: int) -> Booking:
+def book_tickets(
+    db: Session, event_id: int, user_id: int, tickets: int, idempotency_key: str | None = None
+) -> Booking:
+    if idempotency_key is not None:
+        # Serialize the lookup and insert for this buyer, even across different events.
+        # A retry must find the original booking before testing current availability.
+        db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+        previous = db.scalar(
+            select(Booking).where(
+                Booking.user_id == user_id, Booking.idempotency_key == idempotency_key
+            )
+        )
+        if previous:
+            if previous.event_id != event_id or previous.tickets != tickets:
+                raise HTTPException(409, "Idempotency key already used for a different booking")
+            return previous
+
     event = lock_event(db, event_id)
     # The request may have waited for another buyer. Check time after acquiring the lock.
     now = datetime.now(UTC)
@@ -19,6 +35,7 @@ def book_tickets(db: Session, event_id: int, user_id: int, tickets: int) -> Book
     event.seats_available -= tickets
     booking = Booking(
         user_id=user_id,
+        idempotency_key=idempotency_key,
         event=event,
         tickets=tickets,
         total_paise=event.price_paise * tickets,

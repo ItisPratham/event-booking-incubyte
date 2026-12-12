@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -33,6 +33,7 @@ class Event(Base):
 class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_booking_user_key"),
         CheckConstraint("tickets > 0"),
         CheckConstraint("total_paise >= 0"),
         CheckConstraint("status IN ('confirmed', 'cancelled')"),
@@ -41,6 +42,7 @@ class Booking(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
     tickets: Mapped[int]
     total_paise: Mapped[int] = mapped_column(BigInteger)
     booked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
