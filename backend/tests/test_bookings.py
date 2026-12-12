@@ -69,3 +69,25 @@ def test_last_seat_has_one_winner(client, path, customer, users, admin):
     assert race(lambda i: book(client, path, buyers[i], 1)) == [201, 409]
     assert seats(client, customer) == 0
     assert sum(len(client.get(mine, headers=user).json()) for user in buyers) == 1
+
+
+def test_owner_can_cancel_only_once(client, path, admin, customer):
+    record = book(client, path, customer).json()
+    url = f"/api/bookings/{record['id']}/cancel"
+    assert client.post(url, headers=admin).status_code == 403
+    assert client.delete(path, headers=admin).status_code == 409
+    assert seats(client, customer) == 1
+    assert race(lambda _: client.post(url, headers=customer)) == [200, 409]
+    assert seats(client, customer) == 3
+    assert client.delete(path, headers=admin).status_code == 204
+    assert client.get(mine, headers=customer).json()[0]["status"] == "cancelled"
+
+
+def test_cannot_cancel_after_start(client, path, customer, admin, event):
+    record = book(client, path, customer).json()
+    event.pop("seats_available")
+    event["starts_at"] = datetime.now(UTC).isoformat()
+    assert client.put(path, headers=admin, json=event).status_code == 200
+    response = client.post(f"/api/bookings/{record['id']}/cancel", headers=customer)
+    assert response.status_code == 409
+    assert client.get(mine, headers=customer).json()[0]["status"] == "confirmed"

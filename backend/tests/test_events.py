@@ -56,15 +56,15 @@ def test_upcoming_and_search(client, admin, event, customer):
     ]:
         assert client.post(events, headers=admin, json=item).status_code == 201
     assert len(client.get(events, headers=customer).json()) == 2
-    params = dict(
-        name="quiet",
-        venue="pune",
-        category="concert",
-        min_price=35000,
-        max_price=35000,
-        date_from=now.isoformat(),
-        date_to=event["starts_at"],
-    )
+    params = {
+        "name": "quiet",
+        "venue": "pune",
+        "category": "concert",
+        "min_price": 35000,
+        "max_price": 35000,
+        "date_from": now.isoformat(),
+        "date_to": event["starts_at"],
+    }
 
     def search(filters):
         return client.get(events + "/search", params=filters, headers=customer).json()
@@ -82,3 +82,10 @@ def test_upcoming_and_search(client, admin, event, customer):
 )
 def test_invalid_event(client, admin, event, data):
     assert client.post(events, headers=admin, json=event | data).status_code == 422
+
+
+def test_capacity_limit_includes_sold_seats(client, admin, event):
+    event["seats_available"] = 1_000_000
+    path = f"{events}/{client.post(events, json=event, headers=admin).json()['id']}"
+    assert client.post(path + "/book", headers=admin, json={"tickets": 1}).status_code == 201
+    assert client.post(path + "/add-seats", headers=admin, json={"seats": 1}).status_code == 409

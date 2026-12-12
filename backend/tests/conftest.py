@@ -80,12 +80,12 @@ def customer(users):
 def event():
     from datetime import UTC, datetime, timedelta
 
-    return dict(
-        code="LIVE01",
-        name="Quiet Nights",
-        venue="Pune Arena",
-        category="Concert",
-        starts_at=(datetime.now(UTC) + timedelta(days=3)).isoformat(),
-        price_paise=35000,
-        seats_available=3,
-    )
+    return {
+        "code": "LIVE01",
+        "name": "Quiet Nights",
+        "venue": "Pune Arena",
+        "category": "Concert",
+        "starts_at": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+        "price_paise": 35000,
+        "seats_available": 3,
+    }
