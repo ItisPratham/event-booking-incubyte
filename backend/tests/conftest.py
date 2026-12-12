@@ -50,8 +50,9 @@ def credentials():
 
 @pytest.fixture
 def users(client, database, credentials):
-    from models import User
     from sqlalchemy import update
+
+    from models import User
 
     def create(name, admin=False):
         data = credentials | {"email": f"{name}@example.com"}

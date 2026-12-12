@@ -1,0 +1,44 @@
+from datetime import UTC, datetime
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from models import Event
+from schemas import Filters
+
+
+def upcoming(db: Session, filters: Filters):
+    query = select(Event).where(~Event.archived, Event.starts_at > datetime.now(UTC))
+    for key in ("name", "venue", "category"):
+        if value := getattr(filters, key):
+            query = query.where(getattr(Event, key).icontains(value, autoescape=True))
+    if filters.date_from:
+        query = query.where(Event.starts_at >= filters.date_from)
+    if filters.date_to:
+        query = query.where(Event.starts_at <= filters.date_to)
+    if filters.min_price is not None:
+        query = query.where(Event.price_paise >= filters.min_price)
+    if filters.max_price is not None:
+        query = query.where(Event.price_paise <= filters.max_price)
+    return db.scalars(query.order_by(Event.starts_at, Event.id)).all()
+
+
+def lock_event(db: Session, event_id: int) -> Event:
+    event = db.scalar(select(Event).where(Event.id == event_id, ~Event.archived).with_for_update())
+    if not event:
+        raise HTTPException(404, "Event not found")
+    return event
+
+
+def save_event(db: Session, event: Event) -> Event:
+    db.add(event)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        if error.orig.sqlstate == "23505":
+            raise HTTPException(409, "Event code already in use") from error
+        raise
+    return event
