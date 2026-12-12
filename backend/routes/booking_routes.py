@@ -22,9 +22,7 @@ def book(
         str | None, Header(min_length=1, max_length=128, pattern=r"^\S+$")
     ] = None,
 ):
-    return book_tickets(
-        db, event_id, user.id, data.tickets, data.expected_price_paise, idempotency_key
-    )
+    return book_tickets(db, event_id, user.id, data, idempotency_key)
 
 
 @router.get("/bookings/me", response_model=list[BookingView])

@@ -7,6 +7,8 @@ events = "/api/events"
 
 def test_access(client, customer, event):
     assert client.get(events).status_code == 401
+    assert client.get(events + "/manage").status_code == 401
+    assert client.get(events + "/manage", headers=customer).status_code == 403
     assert (
         client.get(events + "/search", headers={"Authorization": "Bearer forged"}).status_code
         == 401
@@ -35,6 +37,21 @@ def test_admin_manages_inventory(client, admin, event):
     )
     assert client.delete(path, headers=admin).status_code == 204
     assert client.get(events, headers=admin).json() == []
+
+
+def test_admin_can_find_and_correct_past_events(client, admin, customer, event):
+    past = event | {"starts_at": datetime.now(UTC).isoformat()}
+    created = client.post(events, headers=admin, json=past).json()
+    path = f"{events}/{created['id']}"
+    assert client.get(events, headers=customer).json() == []
+    (listed,) = client.get(events + "/manage", headers=admin).json()
+    assert listed["id"] == created["id"]
+    assert datetime.fromisoformat(listed["starts_at"]) == datetime.fromisoformat(past["starts_at"])
+    event.pop("seats_available")
+    assert client.put(path, headers=admin, json=event).status_code == 200
+    assert client.get(events, headers=customer).json()[0]["id"] == created["id"]
+    assert client.delete(path, headers=admin).status_code == 204
+    assert client.get(events + "/manage", headers=admin).json() == []
 
 
 def test_duplicate_codes_on_create_and_edit(client, admin, event):
@@ -87,6 +104,10 @@ def test_invalid_event(client, admin, event, data):
 def test_capacity_limit_includes_sold_seats(client, admin, event):
     event["seats_available"] = 1_000_000
     path = f"{events}/{client.post(events, json=event, headers=admin).json()['id']}"
-    order = {"tickets": 1, "expected_price_paise": event["price_paise"]}
+    order = {
+        "tickets": 1,
+        "expected_price_paise": event["price_paise"],
+        "expected_venue": event["venue"],
+    }
     assert client.post(path + "/book", headers=admin, json=order).status_code == 201
     assert client.post(path + "/add-seats", headers=admin, json={"seats": 1}).status_code == 409

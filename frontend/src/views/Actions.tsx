@@ -4,7 +4,7 @@ import { X, Minus, Plus } from "lucide-react";
 import {
   api,
   money,
-  PriceChangedError,
+  CheckoutChangedError,
   started,
   when,
   type Show,
@@ -112,19 +112,19 @@ export function Actions({
       : null;
   const [pending, setPending] = useState(readPending);
   const [count, setCount] = useState(pending?.tickets ?? 1);
-  const [pricePaise, setPricePaise] = useState(
-    pending?.pricePaise ??
-      (action.kind === "Book tickets" ? action.show.price_paise : 0),
-  );
+  const [show, setShow] = useState(() => {
+    if (action.kind === "Cancel booking") return action.booking.event;
+    if (action.kind === "New event") return undefined;
+    if (!pending) return action.show;
+    return {
+      ...action.show,
+      price_paise: pending.pricePaise ?? action.show.price_paise,
+      venue: pending.venue ?? action.show.venue,
+    };
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { kind } = action;
-  const show =
-    "show" in action
-      ? action.show
-      : "booking" in action
-        ? action.booking.event
-        : undefined;
   const path = "events/" + show?.id;
   const editing = kind === "New event" || kind === "Edit event";
   useEffect(() => {
@@ -150,8 +150,8 @@ export function Actions({
           });
         else await api(path, "PUT", values);
       }
-      if (action.kind === "Book tickets")
-        await bookTickets(email, action.show.id, count, pricePaise);
+      if (kind === "Book tickets" && show)
+        await bookTickets(email, show, count);
       if (kind === "Add seats")
         await api(path + "/add-seats", "POST", { seats: Number(data.seats) });
       if (kind === "Delete event") await api(path, "DELETE");
@@ -159,7 +159,8 @@ export function Actions({
         await api("bookings/" + action.booking.id + "/cancel", "POST");
       complete();
     } catch (e) {
-      if (e instanceof PriceChangedError) setPricePaise(e.currentPricePaise);
+      if (e instanceof CheckoutChangedError && show)
+        setShow({ ...show, ...e.current });
       setPending(readPending());
       setError((e as Error).message);
       refresh();
@@ -198,7 +199,7 @@ export function Actions({
         {kind === "Book tickets" && show && (
           <>
             <div className="flex items-center justify-between">
-              <span>{money(pricePaise)} per ticket</span>
+              <span>{money(show.price_paise)} per ticket</span>
               <div className="counter">
                 <button
                   type="button"
@@ -229,7 +230,7 @@ export function Actions({
               </div>
             </div>
             <strong className="flex justify-between text-xl">
-              Total <span>{money(count * pricePaise)}</span>
+              Total <span>{money(count * show.price_paise)}</span>
             </strong>
           </>
         )}

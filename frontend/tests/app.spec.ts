@@ -82,6 +82,18 @@ test("admin creates, edits, expands and removes an event", async ({ page }) => {
     .click();
   await expect(row).toContainText("7 seats");
   await capture(page, "admin");
+  await row.getByText("Edit").click();
+  await page.getByLabel("Date and time").fill("2020-03-15T18:00");
+  await button(page, "Save event").click();
+  await expect(row).toContainText("Started");
+  await button(page, "Discover").click();
+  await expect(page.getByText("Midnight Sessions")).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await button(page, "Manage").click();
+  await row.getByText("Edit").click();
+  await page.getByLabel("Date and time").fill("2032-03-15T18:00");
+  await button(page, "Save event").click();
+  await expect(row).toContainText("2032");
   await row.getByText("Delete").click();
   await button(page, "Delete event").click();
   await expect(row).toHaveCount(0);
@@ -108,17 +120,111 @@ test("an open page disables booking at the start time without a network refresh"
   await expect(book).toBeDisabled({ timeout: 1500 });
 });
 
-async function changePrice(admin: Page, name: string, price: string) {
+async function manageEvent(admin: Page, name: string) {
   await admin.goto("/");
   await credentials(admin, "admin@example.com");
   await button(admin, "Sign in").click();
   await button(admin, "Manage").click();
-  const row = admin.getByRole("article").filter({ hasText: name });
+  return admin.getByRole("article").filter({ hasText: name });
+}
+
+async function changePrice(admin: Page, name: string, price: string) {
+  const row = await manageEvent(admin, name);
   await row.getByText("Edit").click();
   await admin.getByLabel("Ticket price (₹)").fill(price);
   await button(admin, "Save event").click();
   await expect(row).toContainText("₹" + price + " ·");
 }
+
+test("checkout requires confirmation of the new venue and protects cancellation", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "venue@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const name = "Afterglow Festival";
+  const show = page.getByRole("article").filter({ hasText: name });
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Pune");
+  const admin = await context.newPage();
+  const row = await manageEvent(admin, name);
+  await row.getByText("Edit").click();
+  await admin.getByLabel("Venue", { exact: true }).fill("Mumbai");
+  await button(admin, "Save event").click();
+  await expect(row).toContainText("Mumbai");
+
+  await button(page, "Confirm booking").click();
+  await expect(dialog.getByRole("alert")).toContainText("venue changed");
+  await expect(dialog).toContainText("Mumbai");
+  await expect(show).toContainText("Mumbai");
+  await expect(show).toContainText("120 seats left");
+  await button(page, "Confirm booking").click();
+  await expect(show).toContainText("Confirmed");
+  await expect(show).toContainText("Mumbai");
+
+  await row.getByText("Edit").click();
+  await admin.getByLabel("Date and time").fill("2020-01-01T12:00");
+  await button(admin, "Save event").click();
+  await expect(admin.getByRole("alert")).toContainText("future start time");
+  await button(admin, "Close").click();
+  await expect(row).toContainText("119 seats available");
+  await page.reload();
+  await button(page, "My bookings").click();
+  await button(page, "Cancel").click();
+  await button(page, "Cancel booking").click();
+  await expect(show).toContainText("Cancelled");
+});
+
+test("a retry after a reload keeps the venue and price the customer saw", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "offline@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const name = "Open Source Saturday";
+  const show = page.getByRole("article").filter({ hasText: name });
+  const book = show.getByRole("button", { name: "Book", exact: true });
+  await book.click();
+  await page.route("**/api/events/*/book", (route) => route.abort(), {
+    times: 1,
+  });
+  await button(page, "Confirm booking").click();
+  await expect(button(page, "Retry booking")).toBeVisible();
+
+  const admin = await context.newPage();
+  const row = await manageEvent(admin, name);
+  await row.getByText("Edit").click();
+  await admin.getByLabel("Venue", { exact: true }).fill("Kolkata");
+  await admin.getByLabel("Ticket price (₹)").fill("250");
+  await button(admin, "Save event").click();
+  await expect(row).toContainText("Kolkata");
+  await page.reload();
+  await expect(show).toContainText("Kolkata");
+  await book.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Bengaluru");
+  await expect(dialog).toContainText("Free per ticket");
+  await button(page, "Retry booking").click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "venue and ticket price changed",
+  );
+  await expect(dialog).toContainText("Kolkata");
+  await expect(dialog).toContainText("₹250 per ticket");
+  await button(page, "Close").click();
+  await button(page, "My bookings").click();
+  await expect(page.getByText("No bookings yet")).toBeVisible();
+});
 
 test("a price change during checkout requires confirmation of the new total", async ({
   page,

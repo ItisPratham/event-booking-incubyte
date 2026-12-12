@@ -9,9 +9,10 @@ from schemas import EventDetails, EventView, ExtraSeats, Filters, NewEvent
 from services.event_services import (
     archive_event,
     increase_capacity,
-    lock_event,
+    managed_events,
     save_event,
     upcoming,
+    update_event,
 )
 
 router = APIRouter(prefix="/api/events", tags=["Events"])
@@ -27,6 +28,11 @@ def search_events(db: Database, user: CurrentUser, filters: Annotated[Filters, Q
     return upcoming(db, filters)
 
 
+@router.get("/manage", response_model=list[EventView])
+def list_managed_events(db: Database, admin: Admin):
+    return managed_events(db)
+
+
 @router.post("", status_code=201, response_model=EventView)
 def create_event(data: NewEvent, db: Database, admin: Admin):
     return save_event(db, Event(**data.model_dump()))
@@ -34,10 +40,7 @@ def create_event(data: NewEvent, db: Database, admin: Admin):
 
 @router.put("/{event_id}", response_model=EventView)
 def edit_event(event_id: int, data: EventDetails, db: Database, admin: Admin):
-    event = lock_event(db, event_id)
-    for key, value in data.model_dump().items():
-        setattr(event, key, value)
-    return save_event(db, event)
+    return update_event(db, event_id, data)
 
 
 @router.post("/{event_id}/add-seats", response_model=EventView)

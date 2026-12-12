@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models import Booking, User
+from schemas import TicketRequest
 from services.event_services import lock_event
 
 
@@ -12,10 +13,10 @@ def book_tickets(
     db: Session,
     event_id: int,
     user_id: int,
-    tickets: int,
-    expected_price_paise: int,
+    order: TicketRequest,
     idempotency_key: str | None = None,
 ) -> Booking:
+    tickets = order.tickets
     if idempotency_key is not None:
         # Serialize the lookup and insert for this buyer, even across different events.
         # A retry must find the original booking before testing current availability.
@@ -29,7 +30,9 @@ def book_tickets(
             if (
                 previous.event_id != event_id
                 or previous.tickets != tickets
-                or previous.total_paise != expected_price_paise * tickets
+                or previous.total_paise != order.expected_price_paise * tickets
+                # A venue can be edited once all bookings have been cancelled.
+                or (previous.status == "confirmed" and previous.event.venue != order.expected_venue)
             ):
                 raise HTTPException(409, "Idempotency key already used for a different booking")
             return previous
@@ -41,12 +44,21 @@ def book_tickets(
         raise HTTPException(409, "This event has already started")
     if tickets > event.seats_available:
         raise HTTPException(409, "Not enough seats available")
-    if event.price_paise != expected_price_paise:
+    venue_changed = event.venue != order.expected_venue
+    price_changed = event.price_paise != order.expected_price_paise
+    if venue_changed or price_changed:
+        if venue_changed and price_changed:
+            message = "The venue and ticket price changed. Review both before confirming."
+        elif venue_changed:
+            message = "The venue changed. Review the new location before confirming."
+        else:
+            message = "The ticket price changed. Review the new total before confirming."
         raise HTTPException(
             409,
             {
-                "code": "price_changed",
-                "message": "The ticket price changed. Review the new total before confirming.",
+                "code": "venue_changed" if venue_changed else "price_changed",
+                "message": message,
+                "current_venue": event.venue,
                 "current_price_paise": event.price_paise,
             },
         )

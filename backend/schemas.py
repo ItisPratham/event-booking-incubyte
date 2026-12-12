@@ -66,6 +66,7 @@ class Filters(BaseModel):
 class TicketRequest(BaseModel):
     tickets: Quantity
     expected_price_paise: TicketPrice = Field(description="Price per ticket shown at checkout")
+    expected_venue: Label = Field(description="Venue shown at checkout")
 
 
 class BookingView(BaseModel):

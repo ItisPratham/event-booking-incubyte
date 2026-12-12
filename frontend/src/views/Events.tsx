@@ -211,6 +211,7 @@ export function Management({ shows, open }: { shows: Show[]; open: Open }) {
             <h2>{show.name}</h2>
             <p className="muted flex items-center gap-2">
               <CalendarDays size={17} />
+              {started(show) && "Started · "}
               {when(show.starts_at)} · {show.venue}
             </p>
             <p>

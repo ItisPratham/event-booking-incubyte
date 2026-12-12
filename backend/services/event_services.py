@@ -6,7 +6,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import Booking, Event
-from schemas import MAX_SEATS, Filters
+from schemas import MAX_SEATS, EventDetails, Filters
+
+
+def managed_events(db: Session):
+    started = Event.starts_at <= datetime.now(UTC)
+    return db.scalars(
+        select(Event).where(~Event.archived).order_by(started, Event.starts_at, Event.id)
+    ).all()
 
 
 def upcoming(db: Session, filters: Filters):
@@ -53,6 +60,22 @@ def confirmed_tickets(db: Session, event: Event) -> int:
         )
         or 0
     )
+
+
+def update_event(db: Session, event_id: int, data: EventDetails) -> Event:
+    event = lock_event(db, event_id)
+    # Booking and cancellation use this same lock, so the count cannot change mid-edit.
+    venue_changed = data.venue != event.venue
+    if (venue_changed or data.starts_at != event.starts_at) and confirmed_tickets(db, event):
+        if venue_changed:
+            raise HTTPException(409, "Cannot change the venue while bookings are confirmed.")
+        if data.starts_at <= datetime.now(UTC):
+            raise HTTPException(
+                409, "Choose a future start time for an event with confirmed bookings."
+            )
+    for key, value in data.model_dump().items():
+        setattr(event, key, value)
+    return save_event(db, event)
 
 
 def increase_capacity(db: Session, event_id: int, seats: int) -> Event:

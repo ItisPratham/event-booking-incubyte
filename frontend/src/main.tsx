@@ -63,7 +63,11 @@ function Dashboard({
             if (active) setBookings(data);
           } else {
             const data = await api<Show[]>(
-              query ? "events/search?" + query : "events",
+              page === "Manage"
+                ? "events/manage"
+                : query
+                  ? "events/search?" + query
+                  : "events",
             );
             if (active) setShows(data);
           }
@@ -153,9 +157,11 @@ function Dashboard({
                 <h2>
                   {personal
                     ? "No bookings yet"
-                    : query
-                      ? "No matching events"
-                      : "No upcoming events"}
+                    : !discover
+                      ? "No events yet"
+                      : query
+                        ? "No matching events"
+                        : "No upcoming events"}
                 </h2>
                 {personal ? (
                   <button className="link" onClick={() => go("Discover")}>

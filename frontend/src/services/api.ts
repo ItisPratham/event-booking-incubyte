@@ -31,10 +31,10 @@ export class ApiError extends Error {
   }
 }
 
-export class PriceChangedError extends ApiError {
+export class CheckoutChangedError extends ApiError {
   constructor(
     message: string,
-    public currentPricePaise: number,
+    public current: Pick<Show, "price_paise" | "venue">,
   ) {
     super(409, message);
   }
@@ -64,8 +64,14 @@ export async function api<T>(
     if (response.status === 401 && session)
       window.dispatchEvent(new Event("expired"));
     const detail = data?.detail;
-    if (response.status === 409 && detail?.code === "price_changed")
-      throw new PriceChangedError(detail.message, detail.current_price_paise);
+    if (
+      response.status === 409 &&
+      (detail?.code === "price_changed" || detail?.code === "venue_changed")
+    )
+      throw new CheckoutChangedError(detail.message, {
+        price_paise: detail.current_price_paise,
+        venue: detail.current_venue,
+      });
     if (Array.isArray(detail))
       throw new ApiError(
         response.status,

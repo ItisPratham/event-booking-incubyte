@@ -1,6 +1,11 @@
-import { api, ApiError, type Booking } from "./api";
+import { api, ApiError, type Booking, type Show } from "./api";
 
-type Attempt = { key: string; tickets: number; pricePaise: number };
+type Attempt = {
+  key: string;
+  tickets: number;
+  pricePaise: number;
+  venue: string;
+};
 
 const storageKey = (email: string, eventId: number) =>
   "checkout:" + email + ":" + eventId;
@@ -13,25 +18,33 @@ export function pendingCheckout(
   return saved ? JSON.parse(saved) : null;
 }
 
-export async function bookTickets(
-  email: string,
-  eventId: number,
-  tickets: number,
-  pricePaise: number,
-) {
+export async function bookTickets(email: string, show: Show, tickets: number) {
+  const eventId = show.id;
   const name = storageKey(email, eventId);
   const attempt = pendingCheckout(email, eventId) ?? {
     key: crypto.randomUUID(),
     tickets,
-    pricePaise,
+    pricePaise: show.price_paise,
+    venue: show.venue,
   };
+  // A checkout saved by an older client has no evidence of venue consent.
+  if (!attempt.venue) {
+    sessionStorage.removeItem(name);
+    throw new Error(
+      "This checkout has no saved venue. Check My bookings before booking again.",
+    );
+  }
   // Persist before sending. Even a reload during a slow response must reuse this key.
   sessionStorage.setItem(name, JSON.stringify(attempt));
   try {
     const booking = await api<Booking>(
       "events/" + eventId + "/book",
       "POST",
-      { tickets: attempt.tickets, expected_price_paise: attempt.pricePaise },
+      {
+        tickets: attempt.tickets,
+        expected_price_paise: attempt.pricePaise,
+        expected_venue: attempt.venue,
+      },
       { "Idempotency-Key": attempt.key },
     );
     if (!booking?.id) throw new Error("Incomplete booking response");

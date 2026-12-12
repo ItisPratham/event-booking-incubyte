@@ -71,15 +71,23 @@ npm test
 
 [Local test report](docs/test-report.txt) for `758b3c9` on 12 December 2026. The run used PostgreSQL 17, Python 3.13 and Chromium. Coverage measures application statements in the backend, excluding migrations, test fixtures, the browser test server and the seed script. The browser tests cover both roles, an event starting while the confirmation dialog is open, and lost responses after a successful booking. GitHub Actions runs the same checks on pushes and pull requests.
 
-## Confirming a price
+## Confirming the venue and price
 
-If an admin changes the ticket price while checkout is open, the dialog shows the revised price and total. No seats are reserved until the customer confirms again. This applies to price increases and decreases, including changes to or from free admission.
+If an admin changes the venue or ticket price while checkout is open, the dialog shows the updated location and total. No seats are reserved until the customer confirms again. This applies to price increases and decreases, including changes to or from free admission.
 
-`POST /api/events/{event_id}/book` requires the displayed **per-ticket** price in integer paise. For two ₹350 tickets, send `{"tickets": 2, "expected_price_paise": 35000}`. The server compares the price with the locked event row before reserving seats. A mismatch returns HTTP 409 with `detail.code` set to `price_changed` and the new unit price in `detail.current_price_paise`. Show the new total and wait for confirmation before sending another request. Older clients that omit the price receive HTTP 422.
+`POST /api/events/{event_id}/book` requires the displayed venue and **per-ticket** price in integer paise. For two ₹350 tickets at Pune Arena, send `{"tickets": 2, "expected_price_paise": 35000, "expected_venue": "Pune Arena"}`. Omitting either field returns HTTP 422.
+
+The server compares both values with the locked event row before reserving seats. A mismatch returns HTTP 409 with `detail.code` set to `venue_changed` if the venue changed, or `price_changed` if only the price changed. Show `detail.current_venue` and the total calculated from `detail.current_price_paise`, then wait for confirmation before sending another request.
+
+## Managing booked and past events
+
+While an event has confirmed bookings, admins can change its start time only to a future time. Venue changes are blocked until all confirmed bookings have been cancelled. Both checks run under the same event lock as checkout.
+
+**Manage** uses the admin-only `GET /api/events/manage` list. It includes past events marked **Started** and excludes archived events. If an event was accidentally backdated, edit its start time here to restore the correct future date. It will appear in Discover again and customers can cancel until the new start time.
 
 ## Retrying after a disconnect
 
-If the confirmation is lost, choose **Retry booking**. The browser saves the ticket count, displayed price and a unique checkout key in the current tab before sending the request. Reloading the same tab and reopening the event restores that checkout. If it sold out, use **Review pending booking**. After closing the tab or switching devices, check **My bookings** before starting another purchase.
+If the confirmation is lost, choose **Retry booking**. The browser saves the ticket count, venue, displayed price and a unique checkout key in the current tab before sending the request. Reloading the same tab and reopening the event restores that checkout. If it sold out, use **Review pending booking**. After closing the tab or switching devices, check **My bookings** before starting another purchase.
 
 API clients should send an `Idempotency-Key` header with each `POST /api/events/{event_id}/book`. Generate a new UUID per purchase and reuse it for every retry of that purchase. The server stores the key with the booking in the inventory transaction. A repeat returns the original booking ID, total and current status, even after a price edit or cancellation. Changing the event, quantity or expected price for an existing booking key returns 409. Keys are scoped to the signed-in customer. Requests without a key remain independent for compatibility.
 
