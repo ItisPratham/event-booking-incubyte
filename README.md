@@ -69,7 +69,15 @@ npx playwright install chromium --only-shell
 npm test
 ```
 
-[Local test report](docs/test-report.txt) from a clean checkout at `0cf7a5f` on 12 December 2026. The run used PostgreSQL 17, Python 3.13 and Chromium. Coverage measures application statements in the backend, excluding migrations, test fixtures, the browser test server and the seed script. The browser tests cover both roles and an event starting while the confirmation dialog is open. GitHub Actions runs the same checks on pushes and pull requests.
+[Local test report](docs/test-report.txt) for `758b3c9` on 12 December 2026. The run used PostgreSQL 17, Python 3.13 and Chromium. Coverage measures application statements in the backend, excluding migrations, test fixtures, the browser test server and the seed script. The browser tests cover both roles, an event starting while the confirmation dialog is open, and lost responses after a successful booking. GitHub Actions runs the same checks on pushes and pull requests.
+
+## Retrying after a disconnect
+
+If the confirmation is lost, choose **Retry booking**. The browser saves the ticket count and a unique checkout key in the current tab before sending the request. Reloading the same tab and reopening the event restores that checkout. If it sold out, use **Review pending booking**. After closing the tab or switching devices, check **My bookings** before starting another purchase.
+
+API clients should send an `Idempotency-Key` header with each `POST /api/events/{event_id}/book`. Generate a new UUID per purchase and reuse it for every retry of that purchase. The server stores the key with the booking in the inventory transaction. A repeat returns the original booking ID and its current status, even after cancellation. Changing the event or quantity with the same key returns 409. Keys are scoped to the signed-in customer. Requests without a key remain independent for compatibility.
+
+Existing installations must run `uv run alembic upgrade head` in `backend/` before starting the updated API. Earlier bookings retain their history and have no checkout key.
 
 ## How the booking rules work
 
