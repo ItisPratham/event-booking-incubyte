@@ -1,0 +1,71 @@
+export type Session = {
+  access_token: string;
+  email: string;
+  role: "customer" | "admin";
+};
+export type Show = {
+  id: number;
+  name: string;
+  venue: string;
+  category: string;
+  code: string;
+  price_paise: number;
+  starts_at: string;
+  seats_available: number;
+};
+export type Booking = {
+  id: number;
+  tickets: number;
+  total_paise: number;
+  booked_at: string;
+  status: "confirmed" | "cancelled";
+  event: Show;
+};
+
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const session = JSON.parse(
+    sessionStorage.getItem("session") || "null",
+  ) as Session | null;
+  const response = await fetch("/api/" + path, {
+    method,
+    headers: {
+      ...(session && { Authorization: "Bearer " + session.access_token }),
+      ...(body !== undefined && { "Content-Type": "application/json" }),
+    },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 204) return undefined as T;
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && session)
+      window.dispatchEvent(new Event("expired"));
+    const detail = data?.detail;
+    if (Array.isArray(detail))
+      throw new Error(
+        detail
+          .map((error) => error.loc.slice(1).join(" ") + " " + error.msg)
+          .join(". "),
+      );
+    throw new Error(
+      detail || "Unable to reach the booking service. Try again.",
+    );
+  }
+  return data;
+}
+export const money = (paise: number) =>
+  paise === 0
+    ? "Free"
+    : "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+export const started = (show: Show) => Date.parse(show.starts_at) <= Date.now();
