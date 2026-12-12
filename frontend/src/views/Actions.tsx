@@ -1,3 +1,4 @@
+import { bookTickets, pendingCheckout } from "../services/checkout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X, Minus, Plus } from "lucide-react";
 import {
@@ -92,17 +93,24 @@ function EventForm({ show }: { show?: Show }) {
 
 export function Actions({
   action,
+  email,
   close,
   complete,
   refresh,
 }: {
   action: Action;
+  email: string;
   close: () => void;
   complete: () => void;
   refresh: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [count, setCount] = useState(1);
+  const readPending = () =>
+    action.kind === "Book tickets"
+      ? pendingCheckout(email, action.show.id)
+      : null;
+  const [pending, setPending] = useState(readPending);
+  const [count, setCount] = useState(pending?.tickets ?? 1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { kind } = action;
@@ -137,8 +145,8 @@ export function Actions({
           });
         else await api(path, "PUT", values);
       }
-      if (kind === "Book tickets")
-        await api(path + "/book", "POST", { tickets: count });
+      if (action.kind === "Book tickets")
+        await bookTickets(email, action.show.id, count);
       if (kind === "Add seats")
         await api(path + "/add-seats", "POST", { seats: Number(data.seats) });
       if (kind === "Delete event") await api(path, "DELETE");
@@ -146,6 +154,7 @@ export function Actions({
         await api("bookings/" + action.booking.id + "/cancel", "POST");
       complete();
     } catch (e) {
+      setPending(readPending());
       setError((e as Error).message);
       refresh();
     } finally {
@@ -188,13 +197,14 @@ export function Actions({
                 <button
                   type="button"
                   aria-label="Remove ticket"
-                  disabled={count <= 1}
+                  disabled={busy || !!pending || count <= 1}
                   onClick={() => setCount(count - 1)}
                 >
                   <Minus />
                 </button>
                 <input
                   aria-label="Tickets"
+                  disabled={busy || !!pending}
                   type="number"
                   required
                   min={1}
@@ -205,7 +215,7 @@ export function Actions({
                 <button
                   type="button"
                   aria-label="Add ticket"
-                  disabled={count >= show.seats_available}
+                  disabled={busy || !!pending || count >= show.seats_available}
                   onClick={() => setCount(count + 1)}
                 >
                   <Plus />
@@ -233,7 +243,14 @@ export function Actions({
         {kind === "Delete event" && (
           <p>Remove this event from the listings? This cannot be undone.</p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {pending ? (
+          <p role="alert">
+            We couldn’t confirm the result. Retry this request safely or check
+            My bookings.
+          </p>
+        ) : (
+          error && <p role="alert">{error}</p>
+        )}
         <button
           className={
             "primary " +
@@ -251,7 +268,9 @@ export function Actions({
             : editing
               ? "Save event"
               : kind === "Book tickets"
-                ? "Confirm booking"
+                ? pending
+                  ? "Retry booking"
+                  : "Confirm booking"
                 : kind}
         </button>
       </form>

@@ -1,3 +1,4 @@
+import { pendingCheckout } from "../services/checkout";
 import { useState } from "react";
 import {
   MapPin,
@@ -87,7 +88,15 @@ export function SearchBar({ setQuery }: { setQuery: (q: string) => void }) {
   );
 }
 
-export function Events({ shows, open }: { shows: Show[]; open: Open }) {
+export function Events({
+  shows,
+  open,
+  email,
+}: {
+  shows: Show[];
+  open: Open;
+  email: string;
+}) {
   return (
     <div className="cards">
       {shows.map((show) => {
@@ -116,6 +125,14 @@ export function Events({ shows, open }: { shows: Show[]; open: Open }) {
                 {show.venue}
               </p>
             </div>
+            {!show.seats_available && pendingCheckout(email, show.id) && (
+              <button
+                className="link mb-3"
+                onClick={() => open({ kind: "Book tickets", show })}
+              >
+                Review pending booking
+              </button>
+            )}
             <div className="card-bottom">
               <div>
                 <strong>{money(show.price_paise)}</strong>

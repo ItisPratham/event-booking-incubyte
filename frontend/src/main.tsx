@@ -142,7 +142,7 @@ function Dashboard({
         ) : (
           <>
             {discover ? (
-              <Events shows={shows} open={setAction} />
+              <Events shows={shows} open={setAction} email={session.email} />
             ) : personal ? (
               <MyBookings bookings={bookings} open={setAction} />
             ) : (
@@ -172,6 +172,7 @@ function Dashboard({
       {action && (
         <Actions
           action={action}
+          email={session.email}
           refresh={refresh}
           close={() => setAction(null)}
           complete={() => {

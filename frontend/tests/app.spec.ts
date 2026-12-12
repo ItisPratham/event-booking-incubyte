@@ -149,3 +149,35 @@ test("retry after losing a committed response books once, even across reload", a
   await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(2);
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test("a sold-out event still lets the buyer recover a lost confirmation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "last-seat@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const show = page.getByRole("article").filter({ hasText: "Form & Field" });
+  await page.route(
+    "**/api/events/*/book",
+    async (route) => {
+      expect((await route.fetch()).status()).toBe(201);
+      await route.fulfill({ status: 502, body: "Upstream disconnected" });
+    },
+    { times: 1 },
+  );
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  await page.getByLabel("Tickets", { exact: true }).fill("16");
+  await button(page, "Confirm booking").click();
+  await expect(button(page, "Retry booking")).toBeVisible();
+  await button(page, "Close").click();
+  await expect(show.getByRole("button", { name: "Sold out" })).toBeDisabled();
+  await button(page, "Review pending booking").click();
+  await expect(page.getByLabel("Tickets", { exact: true })).toBeDisabled();
+  await button(page, "Retry booking").click();
+  await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/16 tickets/)).toBeVisible();
+});

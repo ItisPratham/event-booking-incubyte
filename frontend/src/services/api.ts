@@ -22,10 +22,20 @@ export type Booking = {
   event: Show;
 };
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  headers?: Record<string, string>,
 ): Promise<T> {
   const session = JSON.parse(
     sessionStorage.getItem("session") || "null",
@@ -33,6 +43,7 @@ export async function api<T>(
   const response = await fetch("/api/" + path, {
     method,
     headers: {
+      ...headers,
       ...(session && { Authorization: "Bearer " + session.access_token }),
       ...(body !== undefined && { "Content-Type": "application/json" }),
     },
@@ -45,12 +56,14 @@ export async function api<T>(
       window.dispatchEvent(new Event("expired"));
     const detail = data?.detail;
     if (Array.isArray(detail))
-      throw new Error(
+      throw new ApiError(
+        response.status,
         detail
           .map((error) => error.loc.slice(1).join(" ") + " " + error.msg)
           .join(". "),
       );
-    throw new Error(
+    throw new ApiError(
+      response.status,
       detail || "Unable to reach the booking service. Try again.",
     );
   }
