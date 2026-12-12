@@ -27,3 +27,9 @@ def test_invalid_password(client, credentials):
     client.post("/api/auth/register", json=credentials)
     credentials["password"] = "wrong-password"
     assert client.post("/api/auth/login", json=credentials).status_code == 401
+
+
+def test_password_is_not_echoed_in_validation_error(client):
+    response = client.post("/api/auth/register", json={"email": "bad", "password": "private"})
+    assert response.status_code == 422
+    assert "private" not in response.text

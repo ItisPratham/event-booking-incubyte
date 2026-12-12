@@ -91,3 +91,20 @@ def test_cannot_cancel_after_start(client, path, customer, admin, event):
     response = client.post(f"/api/bookings/{record['id']}/cancel", headers=customer)
     assert response.status_code == 409
     assert client.get(mine, headers=customer).json()[0]["status"] == "confirmed"
+
+
+def test_booking_insert_failure_rolls_back_inventory(client, path, customer, database):
+    from sqlalchemy import event
+
+    def interrupt(conn, cursor, sql, params, context, many):
+        if sql.startswith("INSERT INTO bookings"):
+            raise RuntimeError("Simulated write failure")
+
+    event.listen(database, "before_cursor_execute", interrupt)
+    try:
+        with pytest.raises(RuntimeError, match="Simulated write failure"):
+            book(client, path, customer)
+    finally:
+        event.remove(database, "before_cursor_execute", interrupt)
+    assert seats(client, customer) == 3
+    assert client.get(mine, headers=customer).json() == []

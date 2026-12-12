@@ -32,13 +32,16 @@ test("create an account, find a show, book and cancel on mobile", async ({
     .click();
   await expect(page.getByText("Midnight Sessions")).toBeVisible();
   await capture(page, "events");
+  await expect(button(page, "Sold out")).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByPlaceholder("Search events").fill("Midnight");
   await expect(page.getByText("Form & Field")).toHaveCount(0);
+  await expect(page.getByText("Midnight Sessions")).toBeVisible();
   await capture(page, "mobile");
   await button(page, "Book").click();
   await button(page, "Add ticket").click();
   await expect(page.getByRole("dialog")).toContainText("₹1,700");
+  await capture(page, "confirm");
   await button(page, "Confirm booking").click();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
   await capture(page, "booking");
@@ -82,4 +85,25 @@ test("admin creates, edits, expands and removes an event", async ({ page }) => {
   await row.getByText("Delete").click();
   await button(page, "Delete event").click();
   await expect(row).toHaveCount(0);
+});
+
+test("an open page disables booking at the start time without a network refresh", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await credentials(page, "admin@example.com");
+  const response = page.waitForResponse((r) => r.url().endsWith("/api/events"));
+  await button(page, "Sign in").click();
+  const [first] = await (await response).json();
+  const card = page.getByRole("article").filter({ hasText: first.name });
+  const book = card.getByRole("button");
+  await expect(book).toBeEnabled();
+  await page.clock.install({
+    time: new Date(Date.parse(first.starts_at) - 1500),
+  });
+  await book.click();
+  await page.clock.fastForward(2200);
+  await expect(button(page, "Confirm booking")).toBeDisabled({ timeout: 1500 });
+  await button(page, "Close").click();
+  await expect(book).toBeDisabled({ timeout: 1500 });
 });
