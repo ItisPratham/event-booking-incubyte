@@ -14,12 +14,57 @@ def path(client, admin, event):
     return f"{events}/{created['id']}"
 
 
-def book(client, path, customer, tickets=2):
-    return client.post(path + "/book", json={"tickets": tickets}, headers=customer)
+def book(client, path, customer, tickets=2, price=35000):
+    data = {"tickets": tickets, "expected_price_paise": price}
+    return client.post(path + "/book", json=data, headers=customer)
 
 
 def seats(client, customer):
     return client.get(events, headers=customer).json()[0]["seats_available"]
+
+
+@pytest.mark.parametrize("new_price", [60000, 0])
+def test_price_change_requires_reconfirmation(client, path, admin, customer, event, new_price):
+    event.pop("seats_available")
+    assert (
+        client.put(path, headers=admin, json=event | {"price_paise": new_price}).status_code == 200
+    )
+    headers = customer | {"Idempotency-Key": "checkout"}
+    response = book(client, path, headers)
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "price_changed"
+    assert detail["current_price_paise"] == new_price
+    assert seats(client, customer) == 3
+    assert client.get(mine, headers=customer).json() == []
+
+    confirmed = book(client, path, headers, price=new_price)
+    assert confirmed.status_code == 201
+    assert confirmed.json()["total_paise"] == 2 * new_price
+    assert seats(client, customer) == 1
+
+
+def test_price_is_required_and_checked_without_a_key(client, path, customer):
+    assert client.post(path + "/book", headers=customer, json={"tickets": 1}).status_code == 422
+    for price in [None, True, -1, 35000.5, "35000", 1_000_000_001]:
+        assert book(client, path, customer, price=price).status_code == 422
+    assert book(client, path, customer, price=0).status_code == 409
+    assert seats(client, customer) == 3
+    assert client.get(mine, headers=customer).json() == []
+
+
+def test_retry_matches_original_price_after_admin_edit(client, path, admin, customer, event):
+    headers = customer | {"Idempotency-Key": "retry"}
+    original = book(client, path, headers).json()
+    event.pop("seats_available")
+    assert client.put(path, headers=admin, json=event | {"price_paise": 60000}).status_code == 200
+    retry = book(client, path, headers)
+    assert retry.status_code == 201
+    assert retry.json()["id"] == original["id"]
+    assert retry.json()["total_paise"] == 70000
+    assert book(client, path, headers, price=60000).status_code == 409
+    assert seats(client, customer) == 1
+    assert len(client.get(mine, headers=customer).json()) == 1
 
 
 def test_booking_preserves_price_and_is_private(client, path, admin, customer, event):

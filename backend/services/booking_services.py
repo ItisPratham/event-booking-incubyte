@@ -9,7 +9,12 @@ from services.event_services import lock_event
 
 
 def book_tickets(
-    db: Session, event_id: int, user_id: int, tickets: int, idempotency_key: str | None = None
+    db: Session,
+    event_id: int,
+    user_id: int,
+    tickets: int,
+    expected_price_paise: int,
+    idempotency_key: str | None = None,
 ) -> Booking:
     if idempotency_key is not None:
         # Serialize the lookup and insert for this buyer, even across different events.
@@ -21,7 +26,11 @@ def book_tickets(
             )
         )
         if previous:
-            if previous.event_id != event_id or previous.tickets != tickets:
+            if (
+                previous.event_id != event_id
+                or previous.tickets != tickets
+                or previous.total_paise != expected_price_paise * tickets
+            ):
                 raise HTTPException(409, "Idempotency key already used for a different booking")
             return previous
 
@@ -32,6 +41,15 @@ def book_tickets(
         raise HTTPException(409, "This event has already started")
     if tickets > event.seats_available:
         raise HTTPException(409, "Not enough seats available")
+    if event.price_paise != expected_price_paise:
+        raise HTTPException(
+            409,
+            {
+                "code": "price_changed",
+                "message": "The ticket price changed. Review the new total before confirming.",
+                "current_price_paise": event.price_paise,
+            },
+        )
     event.seats_available -= tickets
     booking = Booking(
         user_id=user_id,

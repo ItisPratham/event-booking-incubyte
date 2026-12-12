@@ -1,6 +1,6 @@
 import { api, ApiError, type Booking } from "./api";
 
-type Attempt = { key: string; tickets: number };
+type Attempt = { key: string; tickets: number; pricePaise: number };
 
 const storageKey = (email: string, eventId: number) =>
   "checkout:" + email + ":" + eventId;
@@ -17,11 +17,13 @@ export async function bookTickets(
   email: string,
   eventId: number,
   tickets: number,
+  pricePaise: number,
 ) {
   const name = storageKey(email, eventId);
   const attempt = pendingCheckout(email, eventId) ?? {
     key: crypto.randomUUID(),
     tickets,
+    pricePaise,
   };
   // Persist before sending. Even a reload during a slow response must reuse this key.
   sessionStorage.setItem(name, JSON.stringify(attempt));
@@ -29,7 +31,7 @@ export async function bookTickets(
     const booking = await api<Booking>(
       "events/" + eventId + "/book",
       "POST",
-      { tickets: attempt.tickets },
+      { tickets: attempt.tickets, expected_price_paise: attempt.pricePaise },
       { "Idempotency-Key": attempt.key },
     );
     if (!booking?.id) throw new Error("Incomplete booking response");

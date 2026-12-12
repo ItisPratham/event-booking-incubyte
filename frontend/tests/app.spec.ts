@@ -108,8 +108,50 @@ test("an open page disables booking at the start time without a network refresh"
   await expect(book).toBeDisabled({ timeout: 1500 });
 });
 
+async function changePrice(admin: Page, name: string, price: string) {
+  await admin.goto("/");
+  await credentials(admin, "admin@example.com");
+  await button(admin, "Sign in").click();
+  await button(admin, "Manage").click();
+  const row = admin.getByRole("article").filter({ hasText: name });
+  await row.getByText("Edit").click();
+  await admin.getByLabel("Ticket price (₹)").fill(price);
+  await button(admin, "Save event").click();
+  await expect(row).toContainText("₹" + price + " ·");
+}
+
+test("a price change during checkout requires confirmation of the new total", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "price@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const show = page.getByRole("article").filter({ hasText: "Run the River" });
+  await show.getByRole("button", { name: "Book", exact: true }).click();
+  await button(page, "Add ticket").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("₹700");
+  await changePrice(await context.newPage(), "Run the River", "600");
+  await button(page, "Confirm booking").click();
+  await expect(dialog.getByRole("alert")).toContainText("price changed");
+  await expect(dialog).toContainText("₹600 per ticket");
+  await expect(dialog).toContainText("₹1,200");
+  await expect(show).toContainText("₹600");
+  await expect(show).toContainText("44 seats left");
+  await button(page, "Confirm booking").click();
+  await expect(show).toContainText("2 tickets · ₹1,200");
+  await button(page, "Discover").click();
+  await expect(show).toContainText("42 seats left");
+});
+
 test("retry after losing a committed response books once, even across reload", async ({
   page,
+  context,
 }) => {
   await page.goto("/");
   await button(page, "Create account").click();
@@ -134,11 +176,15 @@ test("retry after losing a committed response books once, even across reload", a
   await button(page, "Add ticket").click();
   await button(page, "Confirm booking").click();
   await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await changePrice(await context.newPage(), "Midnight Sessions", "900");
   await page.reload();
+  await expect(show).toContainText("₹900");
   await show.getByRole("button", { name: "Book", exact: true }).click();
   await expect(page.getByLabel("Tickets", { exact: true })).toHaveValue("2");
+  await expect(page.getByRole("dialog")).toContainText("₹1,700");
   await button(page, "Retry booking").click();
   await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("article")).toContainText("2 tickets · ₹1,700");
   expect(keys[0]).toBeTruthy();
   expect(keys[1]).toBe(keys[0]);
   await button(page, "Discover").click();

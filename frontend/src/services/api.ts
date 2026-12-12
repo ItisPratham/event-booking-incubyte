@@ -31,6 +31,15 @@ export class ApiError extends Error {
   }
 }
 
+export class PriceChangedError extends ApiError {
+  constructor(
+    message: string,
+    public currentPricePaise: number,
+  ) {
+    super(409, message);
+  }
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -55,6 +64,8 @@ export async function api<T>(
     if (response.status === 401 && session)
       window.dispatchEvent(new Event("expired"));
     const detail = data?.detail;
+    if (response.status === 409 && detail?.code === "price_changed")
+      throw new PriceChangedError(detail.message, detail.current_price_paise);
     if (Array.isArray(detail))
       throw new ApiError(
         response.status,

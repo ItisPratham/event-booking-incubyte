@@ -13,6 +13,7 @@ from pydantic import (
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 Quantity = Annotated[int, Field(strict=True, gt=0, le=1_000_000)]
+TicketPrice = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
 MAX_SEATS = 1_000_000
 
 
@@ -25,7 +26,7 @@ class EventDetails(BaseModel):
     venue: Label
     category: Label
     starts_at: AwareDatetime
-    price_paise: int = Field(strict=True, ge=0, le=1_000_000_000)
+    price_paise: TicketPrice
 
 
 class NewEvent(EventDetails):
@@ -64,6 +65,7 @@ class Filters(BaseModel):
 
 class TicketRequest(BaseModel):
     tickets: Quantity
+    expected_price_paise: TicketPrice = Field(description="Price per ticket shown at checkout")
 
 
 class BookingView(BaseModel):

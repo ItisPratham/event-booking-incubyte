@@ -87,5 +87,6 @@ def test_invalid_event(client, admin, event, data):
 def test_capacity_limit_includes_sold_seats(client, admin, event):
     event["seats_available"] = 1_000_000
     path = f"{events}/{client.post(events, json=event, headers=admin).json()['id']}"
-    assert client.post(path + "/book", headers=admin, json={"tickets": 1}).status_code == 201
+    order = {"tickets": 1, "expected_price_paise": event["price_paise"]}
+    assert client.post(path + "/book", headers=admin, json=order).status_code == 201
     assert client.post(path + "/add-seats", headers=admin, json={"seats": 1}).status_code == 409
