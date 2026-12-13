@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LogOut } from "lucide-react";
 import { Brand } from "./Artwork";
-import { api, type Booking, type Session, type Show } from "./services/api";
+import {
+  api,
+  fetchEvents,
+  type Booking,
+  type Session,
+  type Show,
+} from "./services/api";
 import { Auth } from "./views/Auth";
 import { Actions, type Action } from "./views/Actions";
 import { Events, Management, MyBookings, SearchBar } from "./views/Events";
@@ -24,6 +30,8 @@ function Dashboard({
   ];
   const [page, setPage] = useState("Discover");
   const [query, setQuery] = useState("");
+  const [eventPage, setEventPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [shows, setShows] = useState<Show[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [action, setAction] = useState<Action | null>(null);
@@ -49,8 +57,14 @@ function Dashboard({
     if (page !== next) {
       setLoading(true);
       setQuery("");
+      setEventPage(1);
       setPage(next);
     }
+  }
+  function changeEventPage(next: number) {
+    setLoading(true);
+    setEventPage(next);
+    window.scrollTo(0, 0);
   }
   useEffect(() => {
     let active = true;
@@ -62,20 +76,20 @@ function Dashboard({
             const data = await api<Booking[]>("bookings/me");
             if (active) setBookings(data);
           } else {
-            const data = await api<Show[]>(
-              page === "Manage"
-                ? "events/manage"
-                : query
-                  ? "events/search?" + query
-                  : "events",
-            );
-            if (active) setShows(data);
+            const data = await fetchEvents(page === "Manage", query, eventPage);
+            if (!active) return;
+            setShows(data.shows);
+            setHasMore(data.hasMore);
+            // The last event on this page may have started or been archived.
+            if (!data.shows.length && eventPage > 1) {
+              changeEventPage(eventPage - 1);
+              return;
+            }
           }
         } catch (e) {
           if (active) setError((e as Error).message);
-        } finally {
-          if (active) setLoading(false);
         }
+        if (active) setLoading(false);
       },
       query ? 220 : 0,
     );
@@ -85,7 +99,7 @@ function Dashboard({
       clearTimeout(timeout);
       clearInterval(timer);
     };
-  }, [personal, query, version, page]);
+  }, [personal, query, version, page, eventPage]);
   return (
     <>
       <header>
@@ -128,6 +142,7 @@ function Dashboard({
               setQuery={(q) => {
                 if (q !== query) {
                   setLoading(true);
+                  setEventPage(1);
                   setQuery(q);
                 }
               }}
@@ -151,6 +166,29 @@ function Dashboard({
               <MyBookings bookings={bookings} open={setAction} />
             ) : (
               <Management shows={shows} open={setAction} />
+            )}
+            {!personal && (eventPage > 1 || hasMore) && (
+              <div
+                role="navigation"
+                aria-label="Event pages"
+                className="mt-8 flex items-center justify-center gap-4"
+              >
+                <button
+                  className="outline"
+                  disabled={eventPage === 1}
+                  onClick={() => changeEventPage(eventPage - 1)}
+                >
+                  Previous
+                </button>
+                <span aria-live="polite">Page {eventPage}</span>
+                <button
+                  className="outline"
+                  disabled={!hasMore}
+                  onClick={() => changeEventPage(eventPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
             )}
             {(personal ? !bookings.length : !shows.length) && (
               <div className="empty">
@@ -178,6 +216,12 @@ function Dashboard({
       {action && (
         <Actions
           action={action}
+          availableSeats={
+            action.kind === "Book tickets"
+              ? shows.find((show) => show.id === action.show.id)
+                  ?.seats_available
+              : undefined
+          }
           email={session.email}
           refresh={refresh}
           close={() => setAction(null)}

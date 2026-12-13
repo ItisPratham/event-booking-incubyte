@@ -136,6 +136,96 @@ async function changePrice(admin: Page, name: string, price: string) {
   await expect(row).toContainText("₹" + price + " ·");
 }
 
+test("open checkout follows remaining seats as another buyer books and cancels", async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  await button(page, "Create account").click();
+  await credentials(page, "waiting@example.com");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Create account" })
+    .click();
+  const card = page
+    .getByRole("article")
+    .filter({ hasText: "Midnight Sessions" });
+  await card.getByText("Book", { exact: true }).click();
+  await button(page, "Add ticket").click();
+  const confirm = button(page, "Confirm booking");
+  await expect(confirm).toBeEnabled();
+
+  const data = { email: "buyer@example.com", password: "browser-test-only" };
+  await request.post("/api/auth/register", { data });
+  const login = await request.post("/api/auth/login", { data });
+  const headers = {
+    Authorization: "Bearer " + (await login.json()).access_token,
+  };
+  const [event] = await (
+    await request.get("/api/events/search?name=Midnight", { headers })
+  ).json();
+  async function buy(tickets: number) {
+    const response = await request.post(`/api/events/${event.id}/book`, {
+      headers,
+      data: {
+        tickets,
+        expected_price_paise: event.price_paise,
+        expected_venue: event.venue,
+      },
+    });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id;
+  }
+  const first = await buy(event.seats_available - 1);
+  await page.clock.fastForward(31000);
+  await expect(card).toContainText("1 seat left");
+  await expect(confirm).toBeDisabled();
+  await button(page, "Remove ticket").click();
+  await expect(confirm).toBeEnabled();
+  const last = await buy(1);
+  await page.clock.fastForward(31000);
+  await expect(card).toContainText("Sold out");
+  await expect(confirm).toBeDisabled();
+  await expect(page.getByLabel("Tickets", { exact: true })).toBeDisabled();
+  await expect(button(page, "Add ticket")).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "sold out",
+  );
+  for (const id of [first, last])
+    expect(
+      (await request.post(`/api/bookings/${id}/cancel`, { headers })).ok(),
+    ).toBeTruthy();
+  await page.clock.fastForward(31000);
+  await expect(confirm).toBeEnabled();
+});
+
+test("a stale admin form cannot undo a price change", async ({
+  page,
+  context,
+}) => {
+  const name = "No Rehearsal";
+  await page.clock.install();
+  const row = await manageEvent(page, name);
+  await row.getByText("Edit").click();
+  await page.getByLabel("Venue", { exact: true }).fill("Delhi");
+  await changePrice(await context.newPage(), name, "525");
+  // Refresh the list while the form is open. Its original version must stay pinned.
+  await page.clock.fastForward(31000);
+  await expect(row).toContainText("₹525");
+  await expect(page.getByLabel("Ticket price (₹)")).toHaveValue("499");
+  await button(page, "Save event").click();
+  await expect(page.getByRole("alert")).toContainText("reopen");
+  await expect(row).toContainText("₹525");
+  await button(page, "Close").click();
+  await row.getByText("Edit").click();
+  await expect(page.getByLabel("Ticket price (₹)")).toHaveValue("525");
+  await page.getByLabel("Venue", { exact: true }).fill("Delhi");
+  await button(page, "Save event").click();
+  await expect(row).toContainText("Delhi");
+  await expect(row).toContainText("₹525");
+});
+
 test("checkout requires confirmation of the new venue and protects cancellation", async ({
   page,
   context,
@@ -332,4 +422,82 @@ test("a sold-out event still lets the buyer recover a lost confirmation", async 
   await button(page, "Retry booking").click();
   await expect(page.getByText("Confirmed", { exact: true })).toHaveCount(1);
   await expect(page.getByText(/16 tickets/)).toBeVisible();
+});
+
+test("catalogue pages survive refresh, reset on search and recover after deletion", async ({
+  page,
+  request,
+}) => {
+  const login = await request.post("/api/auth/login", {
+    data: { email: "admin@example.com", password: "browser-test-only" },
+  });
+  const headers = {
+    Authorization: "Bearer " + (await login.json()).access_token,
+  };
+  // Six seeded events plus seven with identical start times span two pages.
+  const ids: number[] = [];
+  for (let i = 1; i <= 7; i++) {
+    const created = await request.post("/api/events", {
+      headers,
+      data: {
+        code: "PAGE" + i,
+        name: "Recital " + i,
+        category: "Music",
+        venue: "Pune",
+        starts_at: "2035-03-15T18:00:00Z",
+        price_paise: 10000,
+        seats_available: 1,
+      },
+    });
+    expect(created.status()).toBe(201);
+    ids.push((await created.json()).id);
+  }
+
+  await page.clock.install();
+  await page.goto("/");
+  await credentials(page, "admin@example.com");
+  await button(page, "Sign in").click();
+  const events = page.getByRole("article");
+  await expect(events).toHaveCount(12);
+  await expect(button(page, "Previous")).toBeDisabled();
+  await button(page, "Filters").click();
+  await page.getByLabel("Max price (₹)").fill("2000");
+  const filteredPage = () =>
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/events/search" &&
+        url.searchParams.get("max_price") === "200000" &&
+        url.searchParams.get("page") === "2"
+      );
+    });
+  const next = filteredPage();
+  await button(page, "Next").click();
+  expect((await next).ok()).toBeTruthy();
+  await expect(events).toHaveCount(1);
+  await expect(events).toContainText("Recital 7");
+  await expect(button(page, "Next")).toBeDisabled();
+  const poll = filteredPage();
+  await page.clock.fastForward(31000);
+  expect((await poll).ok()).toBeTruthy();
+  await expect(page.getByText("Page 2")).toBeVisible();
+  await button(page, "Previous").click();
+  await expect(events).toHaveCount(12);
+  await button(page, "Next").click();
+  await expect(events).toHaveCount(1);
+  await page.getByPlaceholder("Search events").fill("Recital");
+  await expect(events).toHaveCount(7);
+  await expect(button(page, "Next")).toHaveCount(0);
+
+  await button(page, "Manage").click();
+  await button(page, "Next").click();
+  await expect(events).toHaveCount(1);
+  await events.getByText("Delete").click();
+  await button(page, "Delete event").click();
+  await expect(events).toHaveCount(12);
+  await expect(button(page, "Next")).toHaveCount(0);
+  for (const id of ids.slice(0, -1))
+    expect(
+      (await request.delete("/api/events/" + id, { headers })).ok(),
+    ).toBeTruthy();
 });

@@ -9,8 +9,17 @@ mine = "/api/bookings/me"
 
 
 @pytest.fixture
-def path(client, admin, event):
-    created = client.post(events, json=event, headers=admin).json()
+def created(client, admin, event):
+    return client.post(events, json=event, headers=admin).json()
+
+
+@pytest.fixture
+def details(created):
+    return {key: value for key, value in created.items() if key not in ("id", "seats_available")}
+
+
+@pytest.fixture
+def path(created):
     return f"{events}/{created['id']}"
 
 
@@ -24,9 +33,8 @@ def seats(client, customer):
 
 
 @pytest.mark.parametrize("price", [35000, 60000])
-def test_venue_change_requires_reconfirmation(client, path, admin, customer, event, price):
-    event.pop("seats_available")
-    edit = event | {"venue": "Mumbai", "price_paise": price}
+def test_venue_change_requires_reconfirmation(client, path, admin, customer, details, price):
+    edit = details | {"venue": "Mumbai", "price_paise": price}
     assert client.put(path, headers=admin, json=edit).status_code == 200
     headers = customer | {"Idempotency-Key": "venue"}
     response = book(client, path, headers)
@@ -54,10 +62,10 @@ def test_venue_is_required_even_without_a_key(client, path, customer):
 
 
 @pytest.mark.parametrize("new_price", [60000, 0])
-def test_price_change_requires_reconfirmation(client, path, admin, customer, event, new_price):
-    event.pop("seats_available")
+def test_price_change_requires_reconfirmation(client, path, admin, customer, details, new_price):
     assert (
-        client.put(path, headers=admin, json=event | {"price_paise": new_price}).status_code == 200
+        client.put(path, headers=admin, json=details | {"price_paise": new_price}).status_code
+        == 200
     )
     headers = customer | {"Idempotency-Key": "checkout"}
     response = book(client, path, headers)
@@ -84,11 +92,10 @@ def test_price_is_required_and_checked_without_a_key(client, path, customer):
     assert client.get(mine, headers=customer).json() == []
 
 
-def test_retry_matches_original_price_after_admin_edit(client, path, admin, customer, event):
+def test_retry_matches_original_price_after_admin_edit(client, path, admin, customer, details):
     headers = customer | {"Idempotency-Key": "retry"}
     original = book(client, path, headers).json()
-    event.pop("seats_available")
-    assert client.put(path, headers=admin, json=event | {"price_paise": 60000}).status_code == 200
+    assert client.put(path, headers=admin, json=details | {"price_paise": 60000}).status_code == 200
     retry = book(client, path, headers)
     assert retry.status_code == 201
     assert retry.json()["id"] == original["id"]
@@ -98,17 +105,16 @@ def test_retry_matches_original_price_after_admin_edit(client, path, admin, cust
     assert len(client.get(mine, headers=customer).json()) == 1
 
 
-def test_booking_preserves_price_and_is_private(client, path, admin, customer, event):
+def test_booking_preserves_price_and_is_private(client, path, admin, customer, details):
     response = book(client, path, customer)
     assert response.status_code == 201
     assert seats(client, customer) == 1
-    event.pop("seats_available")
-    assert client.put(path, headers=admin, json=event | {"price_paise": 40000}).status_code == 200
+    assert client.put(path, headers=admin, json=details | {"price_paise": 40000}).status_code == 200
     (record,) = client.get(mine, headers=customer).json()
     assert record["total_paise"] == 70000
     assert record["tickets"] == 2
     assert record["status"] == "confirmed"
-    assert record["event"]["name"] == event["name"]
+    assert record["event"]["name"] == details["name"]
     assert datetime.fromisoformat(record["booked_at"]).tzinfo
     assert client.get(mine, headers=admin).json() == []
 
@@ -147,27 +153,25 @@ def test_last_seat_has_one_winner(client, path, customer, users, admin):
     assert sum(len(client.get(mine, headers=user).json()) for user in buyers) == 1
 
 
-def test_booking_and_venue_change_cannot_both_succeed(client, path, customer, admin, event):
-    event.pop("seats_available")
-    edit = event | {"venue": "Mumbai"}
+def test_booking_and_venue_change_cannot_both_succeed(client, path, customer, admin, details):
+    edit = details | {"venue": "Mumbai"}
     results = race(
         lambda i: book(client, path, customer) if i else client.put(path, headers=admin, json=edit)
     )
     assert results in ([200, 409], [201, 409])
     (show,) = client.get(events, headers=customer).json()
     if results[0] == 201:
-        assert show["venue"] == event["venue"]
+        assert show["venue"] == details["venue"]
         assert show["seats_available"] == 1
     else:
         assert show["venue"] == "Mumbai"
         assert show["seats_available"] == 3
 
 
-def test_venue_protected_until_last_cancellation(client, path, customer, admin, event):
+def test_venue_protected_until_last_cancellation(client, path, customer, admin, details):
     headers = customer | {"Idempotency-Key": "original"}
     original = book(client, path, headers).json()
-    event.pop("seats_available")
-    edit = event | {"venue": "Mumbai"}
+    edit = details | {"venue": "Mumbai"}
     assert client.put(path, headers=admin, json=edit).status_code == 409
     assert (
         client.post(f"/api/bookings/{original['id']}/cancel", headers=customer).status_code == 200
@@ -189,10 +193,9 @@ def test_owner_can_cancel_only_once(client, path, admin, customer):
     assert client.get(mine, headers=customer).json()[0]["status"] == "cancelled"
 
 
-def test_backdating_a_booked_event_preserves_cancellation(client, path, customer, admin, event):
+def test_backdating_a_booked_event_preserves_cancellation(client, path, customer, admin, details):
     record = book(client, path, customer).json()
-    event.pop("seats_available")
-    edit = event | {"starts_at": datetime.now(UTC).isoformat(), "price_paise": 0}
+    edit = details | {"starts_at": datetime.now(UTC).isoformat(), "price_paise": 0}
     response = client.put(path, headers=admin, json=edit)
     assert response.status_code == 409
     assert "future" in response.json()["detail"]
@@ -203,7 +206,7 @@ def test_backdating_a_booked_event_preserves_cancellation(client, path, customer
 
 
 def test_admin_can_repair_a_previously_backdated_booking(
-    client, path, admin, customer, event, database
+    client, path, admin, customer, details, database
 ):
     from sqlalchemy import update
 
@@ -220,8 +223,7 @@ def test_admin_can_repair_a_previously_backdated_booking(
     assert client.get(events, headers=customer).json() == []
     (listed,) = client.get(events + "/manage", headers=admin).json()
     assert listed["id"] == record["event"]["id"]
-    event.pop("seats_available")
-    assert client.put(path, headers=admin, json=event).status_code == 200
+    assert client.put(path, headers=admin, json=details).status_code == 200
     assert client.post(f"/api/bookings/{record['id']}/cancel", headers=customer).status_code == 200
     assert seats(client, customer) == 3
 

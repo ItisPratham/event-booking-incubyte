@@ -26,6 +26,7 @@ class Event(Base):
     category: Mapped[str]
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     price_paise: Mapped[int]
+    version: Mapped[int] = mapped_column(server_default="1")
     seats_available: Mapped[int]
     archived: Mapped[bool] = mapped_column(default=False)
 

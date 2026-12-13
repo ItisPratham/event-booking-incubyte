@@ -5,6 +5,7 @@ export type Session = {
 };
 export type Show = {
   id: number;
+  version: number;
   name: string;
   venue: string;
   category: string;
@@ -40,12 +41,12 @@ export class CheckoutChangedError extends ApiError {
   }
 }
 
-export async function api<T>(
+async function request(
   path: string,
   method = "GET",
   body?: unknown,
   headers?: Record<string, string>,
-): Promise<T> {
+) {
   const session = JSON.parse(
     sessionStorage.getItem("session") || "null",
   ) as Session | null;
@@ -58,9 +59,8 @@ export async function api<T>(
     },
     body: JSON.stringify(body),
   });
-  if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
     if (response.status === 401 && session)
       window.dispatchEvent(new Event("expired"));
     const detail = data?.detail;
@@ -84,8 +84,29 @@ export async function api<T>(
       detail || "Unable to reach the booking service. Try again.",
     );
   }
-  return data;
+  return response;
 }
+
+export async function api<T>(...args: Parameters<typeof request>): Promise<T> {
+  const response = await request(...args);
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export async function fetchEvents(
+  manage: boolean,
+  query: string,
+  page: number,
+) {
+  const path = manage ? "events/manage" : query ? "events/search" : "events";
+  const params = new URLSearchParams(query);
+  if (page > 1) params.set("page", String(page));
+  const response = await request(params.size ? path + "?" + params : path);
+  return {
+    shows: (await response.json()) as Show[],
+    hasMore: response.headers.get("X-Has-More") === "true",
+  };
+}
+
 export const money = (paise: number) =>
   paise === 0
     ? "Free"

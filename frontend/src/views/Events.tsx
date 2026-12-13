@@ -137,7 +137,8 @@ export function Events({
               <div>
                 <strong>{money(show.price_paise)}</strong>
                 <div className="muted text-sm">
-                  {show.seats_available} seats left
+                  {show.seats_available}{" "}
+                  {show.seats_available === 1 ? "seat" : "seats"} left
                 </div>
               </div>
               <button

@@ -69,7 +69,17 @@ npx playwright install chromium --only-shell
 npm test
 ```
 
-[Local test report](docs/test-report.txt) for `758b3c9` on 12 December 2026. The run used PostgreSQL 17, Python 3.13 and Chromium. Coverage measures application statements in the backend, excluding migrations, test fixtures, the browser test server and the seed script. The browser tests cover both roles, an event starting while the confirmation dialog is open, and lost responses after a successful booking. GitHub Actions runs the same checks on pushes and pull requests.
+The [local test report](docs/test-report.txt) from 13 December 2026 records 45 passing API tests, 11 passing Chromium tests and 97% backend statement coverage. Coverage excludes migrations, test fixtures, the browser test server and the seed script. The browser tests include competing buyers, conflicting admin edits, catalogue pagination, event start times and lost booking responses. GitHub Actions runs the suites on pushes and pull requests.
+
+## Browsing the catalogue
+
+Discover and Manage show 12 events per page. **Previous** and **Next** keep your filters. Changing a filter or switching views takes you back to the first page. Automatic refreshes stay on the current page unless it becomes empty.
+
+`GET /api/events`, `GET /api/events/search` and `GET /api/events/manage` return an array for one page. Use `page` (starting at 1) and `page_size` (1–100, default 12). When the `X-Has-More` response header is `true`, increment `page` and keep the same filters and page size. For example, `/api/events/search?category=Jazz&page=2&page_size=12` returns the second page of matching events. Events with the same start time are ordered by ID.
+
+## Seat availability during checkout
+
+Discover refreshes every 30 seconds. The open checkout uses the same seat count. If fewer seats remain than requested, confirmation pauses until the buyer reduces the quantity or enough seats return. A sold-out event still allows a retry of a pending purchase. The server checks inventory under a row lock on every new purchase.
 
 ## Confirming the venue and price
 
@@ -81,6 +91,10 @@ The server compares both values with the locked event row before reserving seats
 
 ## Managing booked and past events
 
+When two admins open the same event, the first save succeeds. The second admin sees a conflict and can close and reopen the form to review the saved changes before editing again.
+
+For `PUT /api/events/{event_id}`, include the integer `version` from the event you opened. The API checks it under the event lock and returns HTTP 409 for a stale version or 422 if it is missing. A successful edit increments the version. Bookings, cancellations and seat additions leave it unchanged.
+
 While an event has confirmed bookings, admins can change its start time only to a future time. Venue changes are blocked until all confirmed bookings have been cancelled. Both checks run under the same event lock as checkout.
 
 **Manage** uses the admin-only `GET /api/events/manage` list. It includes past events marked **Started** and excludes archived events. If an event was accidentally backdated, edit its start time here to restore the correct future date. It will appear in Discover again and customers can cancel until the new start time.
@@ -91,7 +105,7 @@ If the confirmation is lost, choose **Retry booking**. The browser saves the tic
 
 API clients should send an `Idempotency-Key` header with each `POST /api/events/{event_id}/book`. Generate a new UUID per purchase and reuse it for every retry of that purchase. The server stores the key with the booking in the inventory transaction. A repeat returns the original booking ID, total and current status, even after a price edit or cancellation. Changing the event, quantity or expected price for an existing booking key returns 409. Keys are scoped to the signed-in customer. Requests without a key remain independent for compatibility.
 
-Existing installations must run `uv run alembic upgrade head` in `backend/` before starting the updated API. Earlier bookings retain their history and have no checkout key.
+Existing installations must run `uv run alembic upgrade head` in `backend/` before starting the updated API. Existing events start at version 1. Earlier bookings retain their history and have no checkout key.
 
 ## How the booking rules work
 

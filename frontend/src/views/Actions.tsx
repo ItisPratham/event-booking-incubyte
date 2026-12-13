@@ -94,12 +94,14 @@ function EventForm({ show }: { show?: Show }) {
 
 export function Actions({
   action,
+  availableSeats,
   email,
   close,
   complete,
   refresh,
 }: {
   action: Action;
+  availableSeats: number | undefined;
   email: string;
   close: () => void;
   complete: () => void;
@@ -127,11 +129,18 @@ export function Actions({
   const { kind } = action;
   const path = "events/" + show?.id;
   const editing = kind === "New event" || kind === "Edit event";
+  const quantityLocked = busy || !!pending || !availableSeats;
+  // A pending retry can recover a booking that used the last seat.
+  const unavailable =
+    kind === "Book tickets" &&
+    !pending &&
+    (!availableSeats || count > availableSeats);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || unavailable) return;
     const data = Object.fromEntries(new FormData(e.currentTarget));
     setError("");
     setBusy(true);
@@ -148,7 +157,8 @@ export function Actions({
             ...values,
             seats_available: Number(seats_available),
           });
-        else await api(path, "PUT", values);
+        else
+          await api(path, "PUT", { ...values, version: action.show.version });
       }
       if (kind === "Book tickets" && show)
         await bookTickets(email, show, count);
@@ -204,25 +214,25 @@ export function Actions({
                 <button
                   type="button"
                   aria-label="Remove ticket"
-                  disabled={busy || !!pending || count <= 1}
+                  disabled={quantityLocked || count <= 1}
                   onClick={() => setCount(count - 1)}
                 >
                   <Minus />
                 </button>
                 <input
                   aria-label="Tickets"
-                  disabled={busy || !!pending}
+                  disabled={quantityLocked}
                   type="number"
                   required
                   min={1}
-                  max={show.seats_available}
+                  max={availableSeats}
                   value={count || ""}
                   onChange={(e) => setCount(Number(e.target.value))}
                 />
                 <button
                   type="button"
                   aria-label="Add ticket"
-                  disabled={busy || !!pending || count >= show.seats_available}
+                  disabled={quantityLocked || count >= availableSeats}
                   onClick={() => setCount(count + 1)}
                 >
                   <Plus />
@@ -255,6 +265,14 @@ export function Actions({
             We couldn’t confirm the result. Retry this request safely or check
             My bookings.
           </p>
+        ) : unavailable ? (
+          <p role="alert">
+            {availableSeats === undefined
+              ? "This event is no longer on this page. Search Discover for updates."
+              : availableSeats === 0
+                ? "This event has sold out."
+                : `Only ${availableSeats} left. Choose fewer tickets.`}
+          </p>
         ) : (
           error && <p role="alert">{error}</p>
         )}
@@ -265,6 +283,7 @@ export function Actions({
           }
           disabled={
             busy ||
+            unavailable ||
             ((kind === "Book tickets" || kind === "Cancel booking") &&
               !!show &&
               started(show))

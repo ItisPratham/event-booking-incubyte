@@ -22,10 +22,12 @@ def test_admin_manages_inventory(client, admin, event):
     assert response.status_code == 201
     path = f"{events}/{response.json()['id']}"
     edit = {key: value for key, value in event.items() if key != "seats_available"}
+    edit["version"] = response.json()["version"]
     assert (
         client.put(path, json=edit | {"venue": "Mumbai"}, headers=admin).json()["venue"] == "Mumbai"
     )
-    assert client.put(path, json=event, headers=admin).status_code == 422
+    invalid = edit | {"version": edit["version"] + 1, "seats_available": 1}
+    assert client.put(path, json=invalid, headers=admin).status_code == 422
     for seats in [0, -1, 1.2, True]:
         assert (
             client.post(path + "/add-seats", json={"seats": seats}, headers=admin).status_code
@@ -39,6 +41,27 @@ def test_admin_manages_inventory(client, admin, event):
     assert client.get(events, headers=admin).json() == []
 
 
+def test_stale_edit_cannot_overwrite_another_admins_price(client, admin, users, event):
+    other = users("other", admin=True)
+    created = client.post(events, json=event, headers=admin).json()
+    path = f"{events}/{created['id']}"
+    event.pop("seats_available")
+    assert client.put(path, headers=admin, json=event).status_code == 422
+    edit = event | {"version": created["version"]}
+    assert client.post(path + "/add-seats", headers=admin, json={"seats": 1}).status_code == 200
+    saved = client.put(path, headers=admin, json=edit | {"price_paise": 42000})
+    assert saved.status_code == 200
+    assert saved.json()["version"] > edit["version"]
+    stale = client.put(path, headers=other, json=edit | {"name": "Renamed"})
+    assert stale.status_code == 409
+    assert "reopen" in stale.json()["detail"]
+    (current,) = client.get(events + "/manage", headers=other).json()
+    assert current["price_paise"] == 42000
+    assert current["name"] == event["name"]
+    assert current["version"] == saved.json()["version"]
+    assert current["seats_available"] == 4
+
+
 def test_admin_can_find_and_correct_past_events(client, admin, customer, event):
     past = event | {"starts_at": datetime.now(UTC).isoformat()}
     created = client.post(events, headers=admin, json=past).json()
@@ -48,6 +71,7 @@ def test_admin_can_find_and_correct_past_events(client, admin, customer, event):
     assert listed["id"] == created["id"]
     assert datetime.fromisoformat(listed["starts_at"]) == datetime.fromisoformat(past["starts_at"])
     event.pop("seats_available")
+    event["version"] = listed["version"]
     assert client.put(path, headers=admin, json=event).status_code == 200
     assert client.get(events, headers=customer).json()[0]["id"] == created["id"]
     assert client.delete(path, headers=admin).status_code == 204
@@ -59,6 +83,7 @@ def test_duplicate_codes_on_create_and_edit(client, admin, event):
     assert client.post(events, json=event, headers=admin).status_code == 409
     client.post(events, json=event | {"code": "TWO"}, headers=admin)
     event.pop("seats_available")
+    event["version"] = first["version"]
     response = client.put(f"{events}/{first['id']}", json=event | {"code": "two"}, headers=admin)
     assert response.status_code == 409
     assert "code" in response.json()["detail"]
@@ -91,6 +116,34 @@ def test_upcoming_and_search(client, admin, event, customer):
         assert search({key: "missing"}) == []
     assert search({"min_price": 35001}) == []
     assert search({"date_to": (now + timedelta(days=1)).isoformat()}) == []
+
+
+def test_catalogue_pages_use_stable_order_and_filter_before_paging(client, admin, event):
+    for i in range(13):
+        item = event | {"code": str(i), "category": "Jazz" if i % 2 else "Rock"}
+        assert client.post(events, headers=admin, json=item).status_code == 201
+    past = event | {"code": "PAST", "starts_at": datetime.now(UTC).isoformat()}
+    assert client.post(events, headers=admin, json=past).status_code == 201
+
+    def check_page(path, params, codes, more):
+        response = client.get(events + path, params=params, headers=admin)
+        assert response.status_code == 200
+        assert [item["code"] for item in response.json()] == codes
+        assert response.headers["X-Has-More"] == more
+
+    check_page("", {}, [str(i) for i in range(12)], "true")
+    check_page("", {"page": 2}, ["12"], "false")
+    check_page("", {"page": 3}, [], "false")
+    check_page("/manage", {"page": 2}, ["12", "PAST"], "false")
+    filters = {"category": "jazz", "page_size": 3}
+    check_page("/search", filters, ["1", "3", "5"], "true")
+    check_page("/search", filters | {"page": 2}, ["7", "9", "11"], "false")
+
+
+@pytest.mark.parametrize("path", ["", "/search", "/manage"])
+def test_pagination_bounds(client, admin, path):
+    for params in [{"page": 0}, {"page_size": 0}, {"page_size": 101}]:
+        assert client.get(events + path, params=params, headers=admin).status_code == 422
 
 
 @pytest.mark.parametrize(

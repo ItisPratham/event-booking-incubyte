@@ -29,19 +29,29 @@ class EventDetails(BaseModel):
     price_paise: TicketPrice
 
 
+class EventUpdate(EventDetails):
+    version: int = Field(strict=True, gt=0)
+
+
 class NewEvent(EventDetails):
     seats_available: int = Field(strict=True, ge=0, le=MAX_SEATS)
 
 
 class EventView(NewEvent):
     id: int
+    version: int
 
 
 class ExtraSeats(BaseModel):
     seats: Quantity
 
 
-class Filters(BaseModel):
+class Pagination(BaseModel):
+    page: int = Field(1, ge=1, le=2_147_483_647)
+    page_size: int = Field(12, ge=1, le=100)
+
+
+class Filters(Pagination):
     name: str | None = None
     venue: str | None = None
     category: str | None = None
