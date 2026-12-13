@@ -1,0 +1,7 @@
+[build]
+  command = "npm ci --prefix frontend && python3 scripts/netlify/build.py"
+  publish = "frontend/dist"
+  functions = "netlify/functions"
+
+[functions.api]
+  included_files = [".local/offbeat-runtime/**"]
